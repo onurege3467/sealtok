@@ -37,7 +37,7 @@ describe('audit regressions', () => {
     const store = new MemoryStore({ autoCleanupInterval: 0 })
     const mgr = new RevocationManager({ store })
     const attacker = await keys.pair()
-    await mgr.revokeToken(await sign({}, attacker.privateKey, { jti: '*', subject: 'victim' }))
+    await mgr.revokeToken(await verify(await sign({}, attacker.privateKey, { jti: '*', subject: 'victim' }), attacker.publicKey, { complete: true }))
     expect(await store.isUserRevoked('victim')).toBe(false)
     await store.revokeAllForUser('victim')
     vi.useFakeTimers({ now: Date.now() + 10 * 86400e3 })
@@ -51,7 +51,7 @@ describe('audit regressions', () => {
       vi.useFakeTimers({ now: 1_800_000_000_000 })
       const { privateKey, publicKey: k } = await keys.pair(), store = (mk as any)()
       const tok = await sign({ u: 1 }, privateKey, { expiresIn: '60s', jti: 'j1' })
-      await new RevocationManager({ store }).revokeToken(tok)
+      await new RevocationManager({ store }).revokeToken(await verify(tok, k, { complete: true }))
       for (const dt of [60, 61, 200]) {
         vi.setSystemTime(1_800_000_000_000 + dt * 1000)
         await expect(verify(tok, k, { revocationStore: store, clockTolerance: 250 })).rejects.toBeInstanceOf(TokenRevokedError)
@@ -68,4 +68,68 @@ describe('audit regressions', () => {
     vi.setSystemTime(1_800_000_000_000 + 86401e3)
     await expect(verify(tok, k, { revocationStore: store })).rejects.toBeInstanceOf(TokenRevokedError)
   })
+
+  it('key bytes cannot be mutated through .bytes', async () => {
+    const k = keys.secret()
+    const tok = await sign({ a: 1 }, k)
+    k.bytes.fill(0)
+    expect(await verify(tok, k)).toEqual({ a: 1 })
+    const { privateKey, publicKey } = await keys.pair()
+    privateKey.bytes.fill(0); publicKey.bytes.fill(0)
+    expect(await verify(await sign({ b: 2 }, privateKey), publicKey)).toEqual({ b: 2 })
+  })
+
+  it('keys.fromPassword derives a stable scrypt key', async () => {
+    const opt = { N: 2 ** 12 }
+    const a = await keys.fromPassword('correct horse', 'app-salt-0123456789', opt)
+    const b = await keys.fromPassword('correct horse', 'app-salt-0123456789', opt)
+    const c = await keys.fromPassword('wrong horse', 'app-salt-0123456789', opt)
+    expect(keys.export(a)).toBe(keys.export(b))
+    expect(keys.export(a)).not.toBe(keys.export(c))
+    await expect(keys.fromPassword('x', 'short')).rejects.toThrow(/Salt/)
+  })
+
+  it('binary format carries fields larger than 64 KB', async () => {
+    const k = keys.secret(), big = 'x'.repeat(100_000)
+    expect(await verify(await sign({ big }, k), k)).toEqual({ big })
+    const { privateKey, publicKey } = await keys.pair()
+    expect(await verify(await sign({ big }, privateKey, { format: 'protobuf' }), publicKey)).toEqual({ big })
+  })
+
+  it('protobuf: truncated or mistyped known fields are rejected', async () => {
+    const { ProtobufFormat } = await import('../src/formats/ProtobufFormat.js')
+    expect(() => ProtobufFormat.decodePayload(Buffer.from([0x0a, 0x05, 0x61]))).toThrow() // iss length 5, 1 byte present
+    expect(() => ProtobufFormat.decodePayload(Buffer.from([0x08, 0x01]))).toThrow()        // iss sent as varint
+    expect(() => ProtobufFormat.decodeHeader(Buffer.from([0x08, 0x09]))).toThrow()         // version 9
+  })
+
+  it('revokeToken(string) refuses unverified tokens', async () => {
+    const real = await keys.pair(), forger = await keys.pair()
+    const mgr = new RevocationManager({ store: new MemoryStore({ autoCleanupInterval: 0 }) })
+    const forged = await sign({}, forger.privateKey, { jti: 'victim-jti' })
+    await expect(mgr.revokeToken(forged)).rejects.toThrow(/verify options/)
+    await expect(mgr.revokeToken(forged, undefined, { publicKey: real.publicKey.bytes, algorithms: ['v1.public'] })).rejects.toThrow()
+    expect(await mgr.isRevoked('victim-jti')).toBe(false)
+    const ok = await sign({}, real.privateKey, { jti: 'mine' })
+    await mgr.revokeToken(ok, 'logout', { publicKey: real.publicKey.bytes, algorithms: ['v1.public'] })
+    expect(await mgr.isRevoked('mine')).toBe(true)
+  })
+
+  for (const [name, mk] of [['memory', () => new MemoryStore({ autoCleanupInterval: 0 })], ['sqlite', () => new SQLiteStore({ memory: true, autoCleanupInterval: 0 } as any)], ['redis', () => new RedisStore({ client: fakeRedis(), autoCleanupInterval: 0 } as any)]] as const) {
+    it(`${name}: revokeAllForUser covers old tokens only, and can be undone`, async () => {
+      vi.useFakeTimers({ now: 1_800_000_000_000 })
+      const k = keys.secret(), store = (mk as any)()
+      const old = await sign({ x: 1 }, k, { subject: 'revoked' })
+      vi.setSystemTime(1_800_000_001_000)
+      await store.revokeAllForUser('revoked')
+      await store.cleanup()
+      await expect(verify(old, k, { revocationStore: store })).rejects.toBeInstanceOf(TokenRevokedError)
+      vi.setSystemTime(1_800_000_002_000)
+      const fresh = await sign({ x: 2 }, k, { subject: 'revoked' })
+      expect(await verify(fresh, k, { revocationStore: store })).toEqual({ x: 2 })
+      await store.unrevokeUser('revoked')
+      expect(await verify(old, k, { revocationStore: store })).toEqual({ x: 1 })
+      await store.close?.()
+    })
+  }
 })

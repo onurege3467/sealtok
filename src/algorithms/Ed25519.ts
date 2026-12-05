@@ -12,6 +12,12 @@ const SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
 const CACHE_MAX = 64
 const cache = new Map<string, KeyObject>()
 
+/** A prepared KeyObject must be exactly this algorithm and key type (no algorithm confusion) */
+function checked(k: KeyObject, type: 'private' | 'public'): KeyObject {
+  if (k.type !== type || k.asymmetricKeyType !== 'ed25519') throw new Error(`Invalid ed25519 ${type} key`)
+  return k
+}
+
 export interface Ed25519KeyPair {
   privateKey: Buffer
   publicKey: Buffer
@@ -27,12 +33,14 @@ function cached(tag: string, raw: Buffer, make: () => KeyObject): KeyObject {
   return k
 }
 
-function privKey(raw: Buffer): KeyObject {
+function privKey(raw: Buffer | KeyObject): KeyObject {
+  if (!Buffer.isBuffer(raw)) return checked(raw, 'private')
   if (raw.length !== KEY_SIZE) throw new Error(`Invalid private key size: expected ${KEY_SIZE} bytes, got ${raw.length}`)
   return cached('s', raw, () => createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, raw]), format: 'der', type: 'pkcs8' }))
 }
 
-function pubKey(raw: Buffer): KeyObject {
+function pubKey(raw: Buffer | KeyObject): KeyObject {
+  if (!Buffer.isBuffer(raw)) return checked(raw, 'public')
   if (raw.length !== KEY_SIZE) throw new Error(`Invalid public key size: expected ${KEY_SIZE} bytes, got ${raw.length}`)
   return cached('p', raw, () => createPublicKey({ key: Buffer.concat([SPKI_PREFIX, raw]), format: 'der', type: 'spki' }))
 }
@@ -46,11 +54,11 @@ export class Ed25519 {
     }
   }
 
-  static async sign(data: Buffer, privateKey: Buffer): Promise<Buffer> {
+  static async sign(data: Buffer, privateKey: Buffer | KeyObject): Promise<Buffer> {
     return sign(null, data, privKey(privateKey))
   }
 
-  static async verify(data: Buffer, signature: Buffer, publicKey: Buffer): Promise<boolean> {
+  static async verify(data: Buffer, signature: Buffer, publicKey: Buffer | KeyObject): Promise<boolean> {
     if (signature.length !== SIG_SIZE) return false
     try {
       return verify(null, data, pubKey(publicKey), signature)

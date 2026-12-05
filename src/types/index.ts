@@ -1,3 +1,4 @@
+import type { KeyObject } from 'node:crypto'
 /**
  * Core types and interfaces for sealtok
  * Provides type-safe token operations with full TypeScript support
@@ -37,12 +38,14 @@ export interface TokenConfig<TPayload = Record<string, unknown>> {
   tokenId?: string | (() => string)
   payload: TPayload
   /** v1.local / v2.local: 32-byte Buffer or a string of >= 32 chars (HKDF-SHA256 derived) */
-  secret?: string | Buffer
+  secret?: string | Buffer | KeyObject
   /** v1.public: raw 32-byte Ed25519 key; v3.public: 32-byte ML-DSA-65 seed (Buffer or base64 string) */
-  privateKey?: string | Buffer
+  privateKey?: string | Buffer | KeyObject
   performance?: {
+    /** @deprecated No effect; kept so existing configs still type-check. Node already pools small Buffers. */
     useBufferPool?: boolean
     maxPayloadSize?: number
+    /** @deprecated No effect; caching verify results would let a revoked token pass. */
     cacheValidations?: boolean
   }
   security?: {
@@ -53,8 +56,8 @@ export interface TokenConfig<TPayload = Record<string, unknown>> {
 }
 
 export interface VerifyOptions {
-  secret?: string | Buffer
-  publicKey?: string | Buffer
+  secret?: string | Buffer | KeyObject
+  publicKey?: string | Buffer | KeyObject
   algorithms?: Algorithm[]
   issuer?: string | string[]
   audience?: string | string[]
@@ -97,10 +100,10 @@ export interface CryptoKeyPair {
 }
 
 export interface ICryptoEngine {
-  encrypt(data: Buffer, key: Buffer, aad?: Buffer): Promise<Buffer>
-  decrypt(data: Buffer, key: Buffer, aad?: Buffer): Promise<Buffer>
-  sign(data: Buffer, privateKey: Buffer): Promise<Buffer>
-  verify(data: Buffer, signature: Buffer, publicKey: Buffer): Promise<boolean>
+  encrypt(data: Buffer, key: Buffer | KeyObject, aad?: Buffer): Promise<Buffer>
+  decrypt(data: Buffer, key: Buffer | KeyObject, aad?: Buffer): Promise<Buffer>
+  sign(data: Buffer, privateKey: Buffer | KeyObject): Promise<Buffer>
+  verify(data: Buffer, signature: Buffer, publicKey: Buffer | KeyObject): Promise<boolean>
   generateKey(): Promise<Buffer>
   generateKeyPair?(): Promise<CryptoKeyPair>
 }

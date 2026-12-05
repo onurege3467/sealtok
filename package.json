@@ -1,7 +1,7 @@
 {
   "name": "sealtok",
-  "version": "1.0.1",
-  "description": "Fast, minimal, post-quantum ready tokens for Node.js. Encrypted or signed \u2014 a modern JWT alternative.",
+  "version": "1.1.0",
+  "description": "Fast, minimal, post-quantum ready tokens for Node.js. Encrypted or signed — a modern JWT alternative. The successor to webtoken, developed since 2019.",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -44,7 +44,8 @@
     "ml-dsa",
     "post-quantum",
     "pqc",
-    "typescript"
+    "typescript",
+    "webtoken"
   ],
   "author": "Onur Ege <onurege3467@gmail.com>",
   "license": "MIT",

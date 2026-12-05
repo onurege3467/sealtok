@@ -15,28 +15,14 @@ export function generateRandomBytes(size: number): Buffer {
  * Encode buffer to Base64URL (JWT standard)
  */
 export function base64UrlEncode(buffer: Buffer): string {
-  return buffer
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '')
+  return buffer.toString('base64url')
 }
 
 /**
  * Decode Base64URL string to buffer
  */
 export function base64UrlDecode(str: string): Buffer {
-  // Add padding if needed
-  const padding = 4 - (str.length % 4)
-  if (padding !== 4) {
-    str += '='.repeat(padding)
-  }
-  
-  const base64 = str
-    .replace(/-/g, '+')
-    .replace(/_/g, '/')
-  
-  return Buffer.from(base64, 'base64')
+  return Buffer.from(str, 'base64url')
 }
 
 /**

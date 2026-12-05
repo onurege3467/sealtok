@@ -13,6 +13,12 @@ const SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 
 const CACHE_MAX = 32
 const cache = new Map<string, KeyObject>()
 
+/** A prepared KeyObject must be exactly this algorithm and key type (no algorithm confusion) */
+function checked(k: KeyObject, type: 'private' | 'public'): KeyObject {
+  if (k.type !== type || (k.asymmetricKeyType as string) !== 'ml-dsa-65') throw new Error(`Invalid ml-dsa-65 ${type} key`)
+  return k
+}
+
 export interface MLDSA65KeyPair {
   privateKey: Buffer
   publicKey: Buffer
@@ -27,13 +33,15 @@ function cached(id: string, make: () => KeyObject): KeyObject {
   return k
 }
 
-function privKey(seed: Buffer): KeyObject {
+function privKey(seed: Buffer | KeyObject): KeyObject {
+  if (!Buffer.isBuffer(seed)) return checked(seed, 'private')
   if (seed.length !== SEED_SIZE) throw new Error(`Invalid ML-DSA-65 private key size: expected ${SEED_SIZE} bytes, got ${seed.length}`)
   return cached('s' + seed.toString('base64'), () =>
     createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, seed]), format: 'der', type: 'pkcs8' }))
 }
 
-function pubKey(raw: Buffer): KeyObject {
+function pubKey(raw: Buffer | KeyObject): KeyObject {
+  if (!Buffer.isBuffer(raw)) return checked(raw, 'public')
   if (raw.length !== PUBLIC_KEY_SIZE) throw new Error(`Invalid ML-DSA-65 public key size: expected ${PUBLIC_KEY_SIZE} bytes, got ${raw.length}`)
   // Large key: cache by SHA-256 of the full key (collision-resistant, cheaper map key)
   return cached('p' + createHash('sha256').update(raw).digest('base64'), () =>
@@ -58,11 +66,11 @@ export class MLDSA65 {
     return { privateKey: sk.subarray(PKCS8_PREFIX.length), publicKey: pk.subarray(SPKI_PREFIX.length) }
   }
 
-  static async sign(data: Buffer, privateKey: Buffer): Promise<Buffer> {
+  static async sign(data: Buffer, privateKey: Buffer | KeyObject): Promise<Buffer> {
     return sign(null, data, privKey(privateKey))
   }
 
-  static async verify(data: Buffer, signature: Buffer, publicKey: Buffer): Promise<boolean> {
+  static async verify(data: Buffer, signature: Buffer, publicKey: Buffer | KeyObject): Promise<boolean> {
     if (signature.length !== SIG_SIZE) return false
     try {
       return verify(null, data, pubKey(publicKey), signature)

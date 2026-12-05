@@ -118,57 +118,45 @@ export class ProtobufFormat {
   }
 
   /**
+   * Read one field with bounds checks. Unknown wire types are rejected.
+   */
+  private static readField(buffer: Buffer, offset: number): { field: number; wire: number; num: number; bytes?: Buffer; next: number } {
+    const { value: key, bytesRead } = this.decodeVarint(buffer, offset)
+    offset += bytesRead
+    const field = key >>> 3, wire = key & 0x07
+    if (wire === WIRE_TYPE_VARINT) {
+      const v = this.decodeVarint(buffer, offset)
+      return { field, wire, num: v.value, next: offset + v.bytesRead }
+    }
+    if (wire === WIRE_TYPE_LENGTH_DELIMITED) {
+      const { value: length, bytesRead: lb } = this.decodeVarint(buffer, offset)
+      const start = offset + lb
+      if (start + length > buffer.length) throw new Error('Invalid field length')
+      return { field, wire, num: length, bytes: buffer.subarray(start, start + length), next: start + length }
+    }
+    throw new Error('Unsupported wire type')
+  }
+
+  /**
    * Decode header from protobuf format
    */
   static decodeHeader(buffer: Buffer): TokenHeader {
     const header: Partial<TokenHeader> = {}
     let offset = 0
-    
     while (offset < buffer.length) {
-      const { value: key, bytesRead: keyBytes } = this.decodeVarint(buffer, offset)
-      offset += keyBytes
-      
-      const fieldNumber = key >> 3
-      const wireType = key & 0x07
-      
-      switch (fieldNumber) {
-        case FIELD_VERSION:
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            header.version = value === 1 ? 'v1' : value === 2 ? 'v2' : 'v3'
-            offset += bytesRead
-          }
-          break
-        case FIELD_PURPOSE:
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            header.purpose = value === 1 ? 'local' : 'public'
-            offset += bytesRead
-          }
-          break
-        case FIELD_FORMAT:
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            header.format = value === 1 ? 'binary' : 'protobuf'
-            offset += bytesRead
-          }
-          break
-        default:
-          // Skip unknown field
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { bytesRead } = this.decodeVarint(buffer, offset)
-            offset += bytesRead
-          } else if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            if (offset + lenBytes + length > buffer.length) throw new Error('Invalid field length')
-            offset += lenBytes + length
-          } else {
-            throw new Error('Unsupported wire type')
-          }
-          break
+      const f = this.readField(buffer, offset)
+      offset = f.next
+      if (f.field < FIELD_VERSION || f.field > FIELD_FORMAT) continue // unknown field, skipped
+      if (f.wire !== WIRE_TYPE_VARINT) throw new Error('Invalid header: wrong wire type')
+      if (f.field === FIELD_VERSION) {
+        if (f.num < 1 || f.num > 3) throw new Error('Invalid header: unknown version')
+        header.version = f.num === 1 ? 'v1' : f.num === 2 ? 'v2' : 'v3'
+      } else {
+        if (f.num !== 1 && f.num !== 2) throw new Error('Invalid header: unknown purpose/format')
+        if (f.field === FIELD_PURPOSE) header.purpose = f.num === 1 ? 'local' : 'public'
+        else header.format = f.num === 1 ? 'binary' : 'protobuf'
       }
     }
-    
     return header as TokenHeader
   }
 
@@ -221,94 +209,24 @@ export class ProtobufFormat {
   static decodePayload(buffer: Buffer): TokenPayload {
     const payload: TokenPayload = {}
     let offset = 0
-    
     while (offset < buffer.length) {
-      const { value: key, bytesRead: keyBytes } = this.decodeVarint(buffer, offset)
-      offset += keyBytes
-      
-      const fieldNumber = key >> 3
-      const wireType = key & 0x07
-      
-      switch (fieldNumber) {
-        case FIELD_ISS:
-          if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            offset += lenBytes
-            payload.iss = buffer.subarray(offset, offset + length).toString('utf8')
-            offset += length
-          }
-          break
-        case FIELD_SUB:
-          if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            offset += lenBytes
-            payload.sub = buffer.subarray(offset, offset + length).toString('utf8')
-            offset += length
-          }
-          break
-        case FIELD_AUD:
-          if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            offset += lenBytes
-            const audStr = buffer.subarray(offset, offset + length).toString('utf8')
-            payload.aud = audStr.includes('\x00') ? audStr.split('\x00') : audStr
-            offset += length
-          }
-          break
-        case FIELD_EXP:
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            payload.exp = value
-            offset += bytesRead
-          }
-          break
-        case FIELD_NBF:
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            payload.nbf = value
-            offset += bytesRead
-          }
-          break
-        case FIELD_IAT:
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            payload.iat = value
-            offset += bytesRead
-          }
-          break
-        case FIELD_JTI:
-          if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            offset += lenBytes
-            payload.jti = buffer.subarray(offset, offset + length).toString('utf8')
-            offset += length
-          }
-          break
-        case FIELD_DATA:
-          if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            offset += lenBytes
-            const dataStr = buffer.subarray(offset, offset + length).toString('utf8')
-            payload.data = JSON.parse(dataStr)
-            offset += length
-          }
-          break
-        default:
-          // Skip unknown field
-          if (wireType === WIRE_TYPE_VARINT) {
-            const { bytesRead } = this.decodeVarint(buffer, offset)
-            offset += bytesRead
-          } else if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
-            const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
-            if (offset + lenBytes + length > buffer.length) throw new Error('Invalid field length')
-            offset += lenBytes + length
-          } else {
-            throw new Error('Unsupported wire type')
-          }
-          break
+      const f = this.readField(buffer, offset)
+      offset = f.next
+      if (f.field < FIELD_ISS || f.field > FIELD_DATA) continue // unknown field, skipped
+      const isNum = f.field === FIELD_EXP || f.field === FIELD_NBF || f.field === FIELD_IAT
+      if (f.wire !== (isNum ? WIRE_TYPE_VARINT : WIRE_TYPE_LENGTH_DELIMITED)) throw new Error('Invalid payload: wrong wire type')
+      const str = f.bytes?.toString('utf8') ?? ''
+      switch (f.field) {
+        case FIELD_ISS: payload.iss = str; break
+        case FIELD_SUB: payload.sub = str; break
+        case FIELD_AUD: payload.aud = str.includes('\x00') ? str.split('\x00') : str; break
+        case FIELD_EXP: payload.exp = f.num; break
+        case FIELD_NBF: payload.nbf = f.num; break
+        case FIELD_IAT: payload.iat = f.num; break
+        case FIELD_JTI: payload.jti = str; break
+        case FIELD_DATA: payload.data = JSON.parse(str); break
       }
     }
-    
     return payload
   }
 

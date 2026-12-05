@@ -301,16 +301,15 @@ export class SQLiteStore extends RevocationStore {
     return result !== undefined
   }
 
-  async isUserRevoked(userId: string): Promise<boolean> {
+  async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
     await this.ensureInitialized()
+    const row = this.db!.prepare('SELECT revoked_at FROM revoked_users WHERE user_id = ?').get(userId)
+    return RevocationStore.covers(row?.revoked_at, iat)
+  }
 
-    const stmt = this.db!.prepare(`
-      SELECT 1 FROM revoked_users 
-      WHERE user_id = ?
-    `)
-
-    const result = stmt.get(userId)
-    return result !== undefined
+  async unrevokeUser(userId: string): Promise<void> {
+    await this.ensureInitialized()
+    this.db!.prepare('DELETE FROM revoked_users WHERE user_id = ?').run(userId)
   }
 
   async cleanup(): Promise<number> {
