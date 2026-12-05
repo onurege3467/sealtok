@@ -209,62 +209,16 @@ export class RevocationManager {
     // Use IdentifierExtractor to extract all identifiers
     const identifiers = IdentifierExtractor.extractIdentifiers(token.payload, mergedConfig)
 
-    // Check if token is revoked by JTI
-    if (identifiers.jti) {
-      const isRevoked = await this.store.isRevoked(identifiers.jti)
-      if (isRevoked) {
-        if (this.config.debug) {
-          console.log(`[sealtok] Token revoked (jti): ${identifiers.jti}`)
-        }
-        return true
-      }
-    }
-
-    // Check if token is revoked by composite key
-    if (identifiers.compositeKey) {
-      // First check via store's isRevoked (in case it's stored as a regular token)
-      const isRevoked = await this.store.isRevoked(identifiers.compositeKey)
-      if (isRevoked) {
-        if (this.config.debug) {
-          console.log(`[sealtok] Token revoked (composite key): ${identifiers.compositeKey}`)
-        }
-        return true
-      }
-      // Also check via isCompositeKeyRevoked if available
-      if ('isCompositeKeyRevoked' in this.store) {
-        const isCompositeRevoked = await (this.store as any).isCompositeKeyRevoked(identifiers.compositeKey)
-        if (isCompositeRevoked) {
-          if (this.config.debug) {
-            console.log(`[sealtok] Token revoked (composite key): ${identifiers.compositeKey}`)
-          }
-          return true
-        }
-      }
-    }
-
-    // Check if user is revoked
-    if (identifiers.userId) {
-      const isUserRevoked = await this.store.isUserRevoked(identifiers.userId, token.payload.iat ?? 0)
-      if (isUserRevoked) {
-        if (this.config.debug) {
-          console.log(`[sealtok] User revoked: ${identifiers.userId}`)
-        }
-        return true
-      }
-    }
-
-    // Check if session is revoked
-    if (identifiers.sessionId) {
-      const isSessionRevoked = await this.store.isSessionRevoked(identifiers.sessionId)
-      if (isSessionRevoked) {
-        if (this.config.debug) {
-          console.log(`[sealtok] Session revoked: ${identifiers.sessionId}`)
-        }
-        return true
-      }
-    }
-
-    return false
+    // All lookups run concurrently: one network round trip instead of up to five for Redis
+    const s = this.store
+    const checks: Array<Promise<boolean>> = []
+    if (identifiers.jti) checks.push(s.isRevoked(identifiers.jti))
+    if (identifiers.compositeKey) checks.push(s.isRevoked(identifiers.compositeKey), s.isCompositeKeyRevoked(identifiers.compositeKey))
+    if (identifiers.userId) checks.push(s.isUserRevoked(identifiers.userId, token.payload.iat ?? 0))
+    if (identifiers.sessionId) checks.push(s.isSessionRevoked(identifiers.sessionId))
+    const revoked = (await Promise.all(checks)).some(Boolean)
+    if (revoked && this.config.debug) console.log('[sealtok] Token revoked:', identifiers)
+    return revoked
   }
 
   /**

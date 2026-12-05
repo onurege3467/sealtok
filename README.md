@@ -55,7 +55,7 @@ For most apps, that is all you need.
 - **Encrypted by default.** Payloads are sealed with AES-256-GCM, not just base64-encoded. Without the key, nobody can read them.
 - **No algorithm confusion.** The key you pass decides the algorithm. There is no `alg` field for an attacker to swap, and no `none`.
 - **Post-quantum when you need it.** One argument switches signing to ML-DSA-65 (NIST FIPS 204, listed in NSA CNSA 2.0).
-- **Fast.** Native `node:crypto` and a compact binary format give about 94k verifications/s for encrypted tokens on one core.
+- **Fast.** Native `node:crypto` and a compact binary format give about 270k verifications/s for encrypted tokens on one core.
 - **Small.** No runtime dependencies. The Redis and SQLite drivers are optional peer dependencies.
 - **Revocation built in.** Memory, Redis and SQLite stores can revoke by token, user, session or a composite key.
 
@@ -69,7 +69,7 @@ For most apps, that is all you need.
 | Payload hidden      | ✅ encrypted | ❌ readable by anyone | ❌ readable by anyone |
 | Quantum-safe        | ✅ | ❌ | ✅ |
 | Token size (sample payload) | ~245 chars | ~295 chars | ~4.6 KB |
-| Verify ops/s (Node 26, 1 core) | ~94k | ~27k | ~13k |
+| Verify ops/s (Node 26, 1 core) | ~270k | ~27k | ~13k |
 | Node.js             | ≥ 20 | ≥ 20 | ≥ 24.7 |
 
 How to pick:
@@ -80,13 +80,13 @@ How to pick:
 
 ## Keys
 
-Keys are frozen objects whose type is fixed when they are created. A `PublicKey` cannot be passed to `sign`. A `PrivateKey` cannot be passed to `verify`. A `SecretKey` cannot verify a signed token. These mistakes are caught by the TypeScript types and checked again at runtime.
+Keys are frozen objects whose type is fixed when they are created. Their bytes are held privately: `key.bytes` returns a copy, so changing it never changes the key. A `PublicKey` cannot be passed to `sign`. A `PrivateKey` cannot be passed to `verify`. A `SecretKey` cannot verify a signed token. These mistakes are caught by the TypeScript types and checked again at runtime.
 
 ### `keys.secret(from?)`
 
 ```ts
 keys.secret()                                // random 32 bytes
-keys.secret(process.env.SEALTOK_SECRET!)       // string of at least 32 characters, stretched with HKDF-SHA256
+keys.secret(process.env.SEALTOK_SECRET!)       // random string of at least 32 characters, mapped with HKDF-SHA256
 keys.secret(crypto.randomBytes(32))          // raw Buffer, exactly 32 bytes
 ```
 
@@ -99,6 +99,16 @@ keys.secret(crypto.randomBytes(32))          // raw Buffer, exactly 32 bytes
 | `Buffer` of any other length | throws `TypeError` |
 
 Deriving a key from the same string always gives the same key, so every instance that reads the same environment variable can verify every other instance's tokens.
+
+> **A string secret must already be random**, for example the output of `openssl rand -base64 32`. HKDF does not slow down guessing, so a password a person chose is only as strong as the password. For those, use `keys.fromPassword`.
+
+### `keys.fromPassword(password, salt, options?)`
+
+```ts
+const key = await keys.fromPassword(process.env.APP_PASSWORD!, process.env.APP_SALT!)
+```
+
+Stretches a human-chosen password with scrypt, a memory-hard function, so every guess costs real memory and time. The default cost is `N = 2^17, r = 8, p = 1` (about 128 MB and a fraction of a second, once). Pass `{ N, r, p }` to change it. The salt must be at least 16 bytes, unique to your application and stored next to the configuration; it does not need to be secret. Derive the key once at startup and reuse it: `sign` and `verify` do not pay the scrypt cost.
 
 ### `keys.pair(kind?)`
 
@@ -146,7 +156,7 @@ const token = await sign(payload, key, options?)
 | `audience` | `string \| string[]` | none | Sets `aud`. |
 | `subject` | `string` | none | Sets `sub`. |
 | `jti` | `string \| () => string` | none | Sets the token ID. **Required if you want to revoke individual tokens.** |
-| `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. `binary` is the default and slightly smaller, but limits each field (including the JSON-encoded payload) to 65,535 bytes; larger payloads make `sign` throw a `RangeError`. Use `'protobuf'` for bigger payloads. |
+| `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. `binary` is the default and slightly smaller. Both formats carry payloads of any size up to `maxPayloadSize`. |
 
 `iat` (issued at) is always set. Time units are case-insensitive. A number is always milliseconds: `expiresIn: 60` means 60 ms, not 60 seconds.
 
@@ -260,14 +270,17 @@ await verify(token, key, { revocationStore: store })   // throws TokenRevokedErr
 
 | Method | Revokes | Needs |
 |---|---|---|
-| `revokeToken(token, reason?)` | that one token | a `jti` claim |
-| `revokeTokenFlexible(token, identifierConfig?, reason?)` | token, user, session or composite key, whichever the token yields | any identifier |
-| `revokeUser(userId, reason?)` | every token of that user, including ones issued later | |
+| `revokeToken(token, reason?, verifyOptions?)` | that one token | a `jti` claim |
+| `revokeTokenFlexible(token, identifierConfig?, reason?, verifyOptions?)` | token, user, session or composite key, whichever the token yields | any identifier |
+| `revokeUser(userId, reason?)` | every token issued to that user up to now (by `iat`); tokens issued later are valid, so the user can sign in again | |
+| `unrevokeUser(userId)` | undoes `revokeUser` | |
 | `revokeSession(sessionId, reason?)` | every token of that session | |
 
-Other methods: `isRevoked(jti)`, `isUserRevoked(userId)`, `isSessionRevoked(sessionId)`, `getRevokedTokensForUser(userId)`, `checkRevoked(decodedToken)`, `cleanup()`, `startAutoCleanup(ms?)`, `stopAutoCleanup()`, `disconnect()`, `getStore()`, `extractIdentifiers(payload, config?)`. `createRevocationManager(store, options?)` is a shortcut for the constructor.
+Other methods: `isRevoked(jti)`, `isUserRevoked(userId, iat?)`, `isSessionRevoked(sessionId)`, `getRevokedTokensForUser(userId)`, `checkRevoked(decodedToken)`, `cleanup()`, `startAutoCleanup(ms?)`, `stopAutoCleanup()`, `disconnect()`, `getStore()`, `extractIdentifiers(payload, config?)`. `createRevocationManager(store, options?)` is a shortcut for the constructor.
 
-> **Revoke tokens you have verified.** Passed a string, `revokeToken` and `revokeTokenFlexible` decode the token without checking its signature. If a client can send any string to your logout endpoint, it can choose which jti, user or session is revoked. Call `verify(token, key, { complete: true })` first and pass the result.
+> **Only verified tokens are revoked.** Pass the result of `verify(token, key, { complete: true })`, or pass the string together with verify options (`{ secret }` or `{ publicKey, algorithms }`) and it is verified first. A string without verify options is refused, so a forged token sent to a logout endpoint cannot revoke someone else's jti, user or session.
+
+> **Blocking an account is not token revocation.** `revokeUser` ends the sessions a user has now. To keep someone out for good, check your own account status when they sign in.
 
 ### Stores
 
@@ -347,7 +360,7 @@ What sealtok guarantees:
 - **No key material in tokens.** Keys never travel inside a token.
 - **Bounded work on untrusted input.** Oversized tokens (> 256 KB by default) are rejected before decoding, and decoders never loop or recurse without bound.
 - **Strict time claims.** Tokens without `exp` are rejected by default.
-- **Key hygiene.** String secrets must be at least 32 characters and are stretched with HKDF-SHA256. Keys are frozen objects.
+- **Key hygiene.** String secrets must be at least 32 random characters; passwords go through scrypt with `keys.fromPassword`. Keys are frozen objects and their bytes cannot be changed from outside.
 
 What it does not do:
 
@@ -366,16 +379,16 @@ The project went through a full security audit in December 2026. Every finding i
 
 | Operation | ops/s |
 |---|---:|
-| `sign` secret (AES-256-GCM) | 88,626 |
-| `verify` secret (AES-256-GCM) | 93,982 |
-| `sign` Ed25519 | 62,035 |
-| `verify` Ed25519 | 27,231 |
-| `verify` Ed25519, protobuf format | 27,225 |
-| `inspect` | 730,633 |
-| `sign` ML-DSA-65 | 2,605 |
-| `verify` ML-DSA-65 | 13,013 |
+| `sign` secret (AES-256-GCM) | 233,495 |
+| `verify` secret (AES-256-GCM) | 269,871 |
+| `sign` Ed25519 | 61,023 |
+| `verify` Ed25519 | 27,474 |
+| `verify` Ed25519, protobuf format | 27,721 |
+| `inspect` | 672,222 |
+| `sign` ML-DSA-65 | 2,612 |
+| `verify` ML-DSA-65 | 13,722 |
 
-Every cryptographic primitive is native `node:crypto`. The cost of the token format itself is small compared with the cryptography.
+Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s). Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost. With a revocation store, all lookups for one token run at the same time, which costs one Redis round trip instead of up to five.
 
 ## Recipes
 
@@ -455,6 +468,7 @@ inspect<T>(token: string): DecodedToken<T>
 
 // Keys
 keys.secret(from?: string | Buffer): SecretKey
+keys.fromPassword(password: string, salt: string | Buffer, options?: { N?, r?, p? }): Promise<SecretKey>
 keys.pair(kind?: 'ed25519' | 'pq'): Promise<{ privateKey: PrivateKey; publicKey: PublicKey }>
 keys.publicOf(key: PrivateKey): PublicKey
 keys.export(key: AnyKey): string
@@ -476,7 +490,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // Low-level primitives
 AES256GCM, Ed25519, MLDSA65
-VERSION   // '1.0.1'
+VERSION   // '1.1.0'
 ```
 
 The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these in full.
@@ -522,6 +536,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 | 2023–2024 | Composite keys, configurable identifier paths and fallback chains made it work for multi-tenant apps. Version 1.0 was prepared at the end of 2024. |
 | 2026 | Open-sourced on GitHub and npm as `webtoken`. |
 | December 2026 | A security review of `webtoken` found serious flaws, so the package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API, passed a full security audit, and was published as `sealtok`. |
+| December 2026, 1.1 | A second review hardened it further: key bytes that cannot be changed from outside, `keys.fromPassword` (scrypt), unlimited field sizes in the binary format, a stricter protobuf decoder, and user revocation that ends existing sessions without locking the account. Encrypted tokens became about three times faster. |
 
 ## FAQ
 
@@ -533,7 +548,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 
 **Does it work in browsers, Deno or Bun?** It targets Node.js and uses `node:crypto`. Bun and Deno's Node compatibility layer may work but are not tested.
 
-**How large can a payload be?** With the default `binary` format, the JSON-encoded payload is limited to 65,535 bytes. With `format: 'protobuf'` the only limit is `maxTokenLength` on the verifying side (256 KB by default). Keep tokens small anyway: they travel with every request.
+**How large can a payload be?** In either format the limit is `maxPayloadSize` when signing (10 MB by default) and `maxTokenLength` when verifying (256 KB by default). In the `binary` format a field of 64 KB or more uses a longer length prefix, and fields below that are encoded exactly as before. Keep tokens small anyway: they travel with every request.
 
 **Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec. The peer dependency entry is left over and will be removed.
 

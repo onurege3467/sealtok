@@ -12,9 +12,9 @@ export interface ValidatedConfig<TPayload = Record<string, unknown>> extends Tok
 }
 
 export const DEFAULT_PERFORMANCE = {
-  useBufferPool: true,
+  useBufferPool: true, // deprecated, no effect
   maxPayloadSize: 10 * 1024 * 1024, // 10MB
-  cacheValidations: false,
+  cacheValidations: false, // deprecated, no effect
 } as const
 
 export const DEFAULT_SECURITY = {

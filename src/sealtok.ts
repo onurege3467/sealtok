@@ -9,7 +9,7 @@
  * into accepting a token made with a different algorithm.
  */
 
-import { hkdfSync, randomBytes, scrypt } from 'node:crypto'
+import { createPrivateKey, createPublicKey, createSecretKey, hkdfSync, randomBytes, scrypt, type KeyObject } from 'node:crypto'
 import { Token } from './core/Token.js'
 import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
@@ -49,6 +49,27 @@ function make<T extends AnyKey>(fields: Omit<T, 'bytes'>, bytes: Buffer): T {
 }
 /** Internal: the key's bytes without a copy (falls back to .bytes for hand-built key objects) */
 export const rawBytes = (k: AnyKey): Buffer => RAW.get(k) ?? k.bytes
+// Prepared KeyObject per key, built once: node:crypto skips key setup on every call (AES-GCM ~4x faster)
+const PREP = new WeakMap<object, KeyObject>()
+const DER = {
+  'private.ed25519': '302e020100300506032b657004220420',
+  'public.ed25519': '302a300506032b6570032100',
+  'private.pq': '3034020100300b060960864801650304031204228020',
+  'public.pq': '308207b2300b0609608648016503040312038207a100',
+} as const
+function prepared(k: AnyKey): KeyObject | Buffer {
+  let ko = PREP.get(k)
+  if (ko) return ko
+  const raw = RAW.get(k)
+  if (!raw) return k.bytes // hand-built key object: let the algorithm validate the bytes
+  if (k.type === 'secret') ko = createSecretKey(raw)
+  else {
+    const key = Buffer.concat([Buffer.from(DER[`${k.type}.${k.kind}`], 'hex'), raw])
+    ko = k.type === 'private' ? createPrivateKey({ key, format: 'der', type: 'pkcs8' }) : createPublicKey({ key, format: 'der', type: 'spki' })
+  }
+  PREP.set(k, ko)
+  return ko
+}
 const secretOf = (bytes: Buffer): SecretKey => make<SecretKey>({ type: 'secret' }, bytes)
 const kindOf = (k: AnyKey): KeyKind => (k.type === 'secret' ? 'secret' : k.kind)
 
@@ -135,7 +156,7 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
     audience: options.audience,
     subject: options.subject,
     tokenId: options.jti,
-    ...(key.type === 'secret' ? { secret: rawBytes(key) } : { privateKey: rawBytes(key) }),
+    ...(key.type === 'secret' ? { secret: prepared(key) } : { privateKey: prepared(key) }),
   })
   return token
 }
@@ -150,7 +171,7 @@ export async function verify<T = Record<string, unknown>>(token: string, key: Ve
   const decoded = await Token.verify<T>(token, {
     ...rest,
     algorithms: kind === 'secret' ? ['v1.local', 'v2.local'] : [ALG[kind]],
-    ...(key.type === 'secret' ? { secret: rawBytes(key) } : { publicKey: rawBytes(key) }),
+    ...(key.type === 'secret' ? { secret: prepared(key) } : { publicKey: prepared(key) }),
   })
   return complete ? decoded : (decoded.payload.data as T)
 }

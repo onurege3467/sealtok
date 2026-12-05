@@ -2,6 +2,7 @@
  * Algorithm factory and registry
  */
 
+import type { KeyObject } from 'node:crypto'
 import { AES256GCM } from './AES256GCM.js'
 import { Ed25519, type Ed25519KeyPair } from './Ed25519.js'
 import { MLDSA65, type MLDSA65KeyPair } from './MLDSA65.js'
@@ -16,7 +17,7 @@ export class CryptoEngine implements ICryptoEngine {
     this.algorithm = algorithm
   }
 
-  async encrypt(data: Buffer, key: Buffer, aad?: Buffer): Promise<Buffer> {
+  async encrypt(data: Buffer, key: Buffer | KeyObject, aad?: Buffer): Promise<Buffer> {
     switch (this.algorithm) {
       case 'v1.local':
       case 'v2.local':
@@ -26,7 +27,7 @@ export class CryptoEngine implements ICryptoEngine {
     }
   }
 
-  async decrypt(data: Buffer, key: Buffer, aad?: Buffer): Promise<Buffer> {
+  async decrypt(data: Buffer, key: Buffer | KeyObject, aad?: Buffer): Promise<Buffer> {
     switch (this.algorithm) {
       case 'v1.local':
       case 'v2.local':
@@ -36,7 +37,7 @@ export class CryptoEngine implements ICryptoEngine {
     }
   }
 
-  async sign(data: Buffer, privateKey: Buffer): Promise<Buffer> {
+  async sign(data: Buffer, privateKey: Buffer | KeyObject): Promise<Buffer> {
     switch (this.algorithm) {
       case 'v1.public':
         return Ed25519.sign(data, privateKey)
@@ -47,7 +48,7 @@ export class CryptoEngine implements ICryptoEngine {
     }
   }
 
-  async verify(data: Buffer, signature: Buffer, publicKey: Buffer): Promise<boolean> {
+  async verify(data: Buffer, signature: Buffer, publicKey: Buffer | KeyObject): Promise<boolean> {
     switch (this.algorithm) {
       case 'v1.public':
         return Ed25519.verify(data, signature, publicKey)

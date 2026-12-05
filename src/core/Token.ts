@@ -2,7 +2,7 @@
  * Core Token class - main API for creating and verifying tokens
  */
 
-import { hkdfSync, randomUUID } from 'node:crypto'
+import { hkdfSync, randomUUID, type KeyObject } from 'node:crypto'
 import type { 
   Algorithm,
   TokenConfig, 
@@ -35,8 +35,9 @@ const HEADER_LEN = 3
 const HKDF_INFO = Buffer.from('webtoken/v2/local-key')
 
 /** Resolve a symmetric key: 32-byte Buffer as-is, strings (>= 32 chars) via HKDF-SHA256 */
-function resolveSecret(secret: string | Buffer | undefined): Buffer {
+function resolveSecret(secret: string | Buffer | KeyObject | undefined): Buffer | KeyObject {
   if (secret === undefined) throw new InvalidTokenError('Secret key required for local tokens')
+  if (typeof secret === 'object' && !Buffer.isBuffer(secret)) return secret // prepared KeyObject, size checked by AES
   if (Buffer.isBuffer(secret)) {
     if (secret.length !== 32) throw new InvalidTokenError('Secret buffer must be exactly 32 bytes')
     return secret
@@ -45,9 +46,22 @@ function resolveSecret(secret: string | Buffer | undefined): Buffer {
   return Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), HKDF_INFO, 32))
 }
 
-function resolveKey(key: string | Buffer | undefined, kind: string): Buffer {
+function resolveKey(key: string | Buffer | KeyObject | undefined, kind: string): Buffer | KeyObject {
   if (key === undefined) throw new InvalidTokenError(`${kind} required for public tokens`)
   return typeof key === 'string' ? Buffer.from(key, 'base64') : key
+}
+
+/** Decoded token; `raw` is built only when read (most callers never touch it) */
+function decoded_<T>(header: TokenHeader, payload: TokenPayload, signature: Buffer): DecodedToken<T> {
+  let raw: DecodedToken<T>['raw'] | undefined
+  return {
+    header,
+    payload: payload as TokenPayload<T>,
+    signature,
+    get raw() {
+      return (raw ??= { header: Buffer.from(JSON.stringify(header)), payload: Buffer.from(JSON.stringify(payload)), signature })
+    },
+  }
 }
 
 export class Token {
@@ -84,11 +98,8 @@ export class Token {
       token = `${base64UrlEncode(body)}.${base64UrlEncode(signature)}`
     }
 
-    return {
-      token,
-      expiresAt: new Date(payload.exp! * 1000),
-      issuedAt: new Date((payload.iat ?? Math.floor(Date.now() / 1000)) * 1000),
-    }
+    const exp = payload.exp!, iat = payload.iat ?? Math.floor(Date.now() / 1000)
+    return { token, get expiresAt() { return new Date(exp * 1000) }, get issuedAt() { return new Date(iat * 1000) } }
   }
 
   /**
@@ -188,18 +199,10 @@ export class Token {
         }
       }
 
+      const decodedToken = decoded_<TPayload>(header, payload, part2)
+
       // Check revocation if store provided
       if (options.revocationStore && !options.skipRevocationCheck) {
-        const decodedToken: DecodedToken<TPayload> = {
-          header,
-          payload: payload as TokenPayload<TPayload>,
-          signature: part2,
-          raw: {
-            header: Buffer.from(JSON.stringify(header)),
-            payload: Buffer.from(JSON.stringify(payload)),
-            signature: part2,
-          },
-        }
 
         const manager = new RevocationManager({ store: options.revocationStore })
         
@@ -240,16 +243,7 @@ export class Token {
         }
       }
 
-      return {
-        header,
-        payload: payload as TokenPayload<TPayload>,
-        signature: part2,
-        raw: {
-          header: Buffer.from(JSON.stringify(header)),
-          payload: Buffer.from(JSON.stringify(payload)),
-          signature: part2,
-        },
-      }
+      return decodedToken
     } catch (error) {
       if (error instanceof SealtokError) {
         throw error
@@ -308,16 +302,7 @@ export class Token {
       }
       const decoded = Encoder.decode(part1.subarray(HEADER_LEN), header.format)
       
-      return {
-        header: decoded.header,
-        payload: decoded.payload as TokenPayload<TPayload>,
-        signature: part2,
-        raw: {
-          header: Buffer.from(JSON.stringify(decoded.header)),
-          payload: Buffer.from(JSON.stringify(decoded.payload)),
-          signature: part2,
-        },
-      }
+      return decoded_<TPayload>(decoded.header, decoded.payload, part2)
     } catch (error) {
       throw new InvalidTokenError(`Token decode failed: ${(error as Error).message}`)
     }
