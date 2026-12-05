@@ -94,7 +94,7 @@
       <div>
         <h1>Tokens,<br>sealed.</h1>
         <p class="lede">Encrypted or signed tokens for Node.js. Fast, tiny, and ready for post-quantum.</p>
-        <div class="install"><span>npm install sigil</span><button type="button" id="copy">Copy</button></div>
+        <div class="install"><span>npm install sealtok</span><button type="button" id="copy">Copy</button></div>
       </div>
 
       <div class="sealer" aria-label="Try sigil in your browser">
@@ -120,7 +120,7 @@
           <h2>Three functions.</h2>
           <p>Make a key, sign, verify. The key decides the algorithm, so there's no <code>alg</code> header an attacker can swap.</p>
         </div>
-<pre class="code"><span class="k">import</span> { sign, verify, keys } <span class="k">from</span> <span class="s">'sigil'</span>
+<pre class="code"><span class="k">import</span> { sign, verify, keys } <span class="k">from</span> <span class="s">'sealtok'</span>
 
 <span class="k">const</span> key = keys.secret(process.env.SIGIL_SECRET)
 
@@ -216,7 +216,7 @@
     mode = b.dataset.mode; seal()
   }))
   $('copy').addEventListener('click', async () => {
-    await navigator.clipboard.writeText('npm install sigil'); $('copy').textContent = 'Copied'
+    await navigator.clipboard.writeText('npm install sealtok'); $('copy').textContent = 'Copied'
     setTimeout(() => ($('copy').textContent = 'Copy'), 1400)
   })
   seal()

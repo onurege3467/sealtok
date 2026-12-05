@@ -2,7 +2,7 @@
  * Sigil — fast, minimal, post-quantum ready tokens for Node.js.
  *
  * @example
- * import { sign, verify, keys } from 'sigil'
+ * import { sign, verify, keys } from 'sealtok'
  * const key = keys.secret(process.env.SIGIL_SECRET!)
  * const token = await sign({ userId: 1 }, key, { expiresIn: '1h' })
  * const { userId } = await verify(token, key)

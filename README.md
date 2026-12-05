@@ -16,11 +16,13 @@
 ---
 
 ```bash
-npm install sigil
+npm install sealtok
 ```
 
+The npm package is called `sealtok`; the library and its API are named sigil.
+
 ```ts
-import { sign, verify, keys } from 'sigil'
+import { sign, verify, keys } from 'sealtok'
 
 const key = keys.secret(process.env.SIGIL_SECRET!)   // a string of at least 32 characters
 
@@ -222,7 +224,7 @@ Every error extends `SigilError`, which has a stable `code`.
 `keys.*`, `sign` and `verify` throw a plain `TypeError` when they are called with a key of the wrong type or with invalid input such as a short secret.
 
 ```ts
-import { SigilError, TokenExpiredError } from 'sigil'
+import { SigilError, TokenExpiredError } from 'sealtok'
 
 try {
   const data = await verify(token, key)
@@ -240,7 +242,7 @@ To avoid giving attackers hints, reply with one generic 401 and log `err.code` o
 A token is valid until it expires. Revocation lets you reject one earlier, for example on logout, after a password change, or when a device is stolen.
 
 ```ts
-import { MemoryStore, RevocationManager } from 'sigil'
+import { MemoryStore, RevocationManager } from 'sealtok'
 
 const store = new MemoryStore()
 const revocation = new RevocationManager({ store })
@@ -381,7 +383,7 @@ Every cryptographic primitive is native `node:crypto`. The cost of the token for
 ### Express middleware
 
 ```ts
-import { verify, keys, SigilError } from 'sigil'
+import { verify, keys, SigilError } from 'sealtok'
 
 const key = keys.secret(process.env.SIGIL_SECRET!)
 
@@ -423,7 +425,7 @@ await verify(token, pub, { issuer: 'auth' })
 ### Key rotation
 
 ```ts
-import { verify, keys, InvalidTokenError } from 'sigil'
+import { verify, keys, InvalidTokenError } from 'sealtok'
 
 const current = keys.secret(process.env.SIGIL_SECRET!)
 const previous = process.env.SIGIL_SECRET_OLD ? keys.secret(process.env.SIGIL_SECRET_OLD) : null

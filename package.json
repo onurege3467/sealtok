@@ -1,5 +1,5 @@
 {
-  "name": "sigil",
+  "name": "sealtok",
   "version": "1.0.0",
   "description": "Fast, minimal, post-quantum ready tokens for Node.js. Encrypted or signed \u2014 a modern JWT alternative.",
   "main": "./dist/index.js",
