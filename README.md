@@ -7,6 +7,8 @@
   Encrypted or signed. Zero runtime dependencies. A modern JWT alternative.
 </p>
 
+<p align="center"><a href="https://onurege3467.github.io/webToken/">Website & live demo</a></p>
+
 ---
 
 ```bash
@@ -113,6 +115,20 @@ await manager.revokeUser('u1')
 await verify(token, key, { revocationStore: store })  // throws TokenRevokedError
 ```
 
+Revoke with a token you have verified. `revokeToken(string)` decodes the token without checking its signature, so passing an unverified token from a client lets the caller choose which jti gets revoked.
+
+Store options:
+
+```ts
+new RedisStore({
+  client,                        // or host / port / url
+  expiryGraceSeconds: 300,       // revocations outlive exp by this much (default 300)
+  sessionRevocationTtl: 2592000, // how long revokeSession() lasts in Redis (default 30 days)
+})
+```
+
+`expiryGraceSeconds` must be at least the largest `clockTolerance` you pass to `verify`. Otherwise a revoked token is accepted again for a short time after it expires.
+
 Identifiers can come from nested paths (`identifierConfig: { userIdPath: 'user.id' }`), composite keys, and fallback chains. See [`examples/revocation.mts`](examples/revocation.mts).
 
 ## Security notes
@@ -120,11 +136,22 @@ Identifiers can come from nested paths (`identifierConfig: { userIdPath: 'user.i
 - Keys never travel inside tokens. The token header is authenticated (AAD for encrypted tokens, signed for public ones).
 - Tokens without `exp` are rejected, and so are oversized tokens (> 256 KB) before any decoding happens.
 - String secrets must be at least 32 characters and are stretched with HKDF-SHA256.
+- Decoders are bounded. A malformed token makes `verify` and `inspect` throw `InvalidTokenError`, and never hangs or crashes the process.
 - AES-256-GCM is considered quantum-resistant. Use `keys.pair('pq')` when signatures must be too.
 
 ## Requirements
 
 Node.js ≥ 20 (Node ≥ 24.7 for `pq`). ESM and CommonJS.
+
+## Development
+
+```bash
+npm test             # vitest
+npx tsc --noEmit     # type check
+npm run benchmark    # ops/s on this machine
+```
+
+The repository has no CI, so run these before you merge.
 
 ## License
 
