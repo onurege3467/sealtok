@@ -9,7 +9,7 @@
  * into accepting a token made with a different algorithm.
  */
 
-import { hkdfSync, randomBytes } from 'node:crypto'
+import { hkdfSync, randomBytes, scrypt } from 'node:crypto'
 import { Token } from './core/Token.js'
 import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
@@ -40,43 +40,70 @@ const HKDF_INFO = Buffer.from('sealtok/v1/secret')
 const ALG: Record<KeyKind, Algorithm> = { secret: 'v2.local', ed25519: 'v1.public', pq: 'v3.public' }
 const PREFIX = { secret: 'stk_sk_', 'private.ed25519': 'stk_ed_sk_', 'public.ed25519': 'stk_ed_pk_', 'private.pq': 'stk_pq_sk_', 'public.pq': 'stk_pq_pk_' } as const
 
-const freeze = <T extends object>(k: T): T => Object.freeze(k)
+// Key bytes live here, not on the object: `key.bytes` returns a copy, so callers cannot mutate a key in place.
+const RAW = new WeakMap<object, Buffer>()
+function make<T extends AnyKey>(fields: Omit<T, 'bytes'>, bytes: Buffer): T {
+  const k = Object.defineProperty({ ...fields }, 'bytes', { get: () => Buffer.from(bytes), enumerable: true }) as T
+  RAW.set(k, Buffer.from(bytes))
+  return Object.freeze(k)
+}
+/** Internal: the key's bytes without a copy (falls back to .bytes for hand-built key objects) */
+export const rawBytes = (k: AnyKey): Buffer => RAW.get(k) ?? k.bytes
+const secretOf = (bytes: Buffer): SecretKey => make<SecretKey>({ type: 'secret' }, bytes)
 const kindOf = (k: AnyKey): KeyKind => (k.type === 'secret' ? 'secret' : k.kind)
 
 export const keys = {
   /**
    * 32-byte symmetric key. Without an argument a random key is generated.
-   * A string (>= 32 chars, e.g. from env) is stretched with HKDF-SHA256.
+   * A string must already be high-entropy (>= 32 random chars, e.g. `openssl rand -base64 32`);
+   * it is mapped to 32 bytes with HKDF-SHA256, which does NOT slow down guessing.
+   * For anything a human chose, use keys.fromPassword().
    */
   secret(from?: string | Buffer): SecretKey {
-    if (from === undefined) return freeze({ type: 'secret', bytes: randomBytes(32) })
+    if (from === undefined) return secretOf(randomBytes(32))
     if (Buffer.isBuffer(from)) {
       if (from.length !== 32) throw new TypeError('Secret buffer must be exactly 32 bytes')
-      return freeze({ type: 'secret', bytes: Buffer.from(from) })
+      return secretOf(from)
     }
     if (from.length < 32) throw new TypeError('Secret string must be at least 32 characters')
-    return freeze({ type: 'secret', bytes: Buffer.from(hkdfSync('sha256', from, Buffer.alloc(0), HKDF_INFO, 32)) })
+    return secretOf(Buffer.from(hkdfSync('sha256', from, Buffer.alloc(0), HKDF_INFO, 32)))
+  },
+
+  /**
+   * Secret key from a human-chosen password, stretched with scrypt (memory-hard).
+   * `salt` must be unique per application and stored (it is not secret, >= 16 bytes).
+   * Default cost N=2^17, r=8, p=1 (~128 MB, OWASP); every sign/verify reuses the derived key.
+   */
+  async fromPassword(password: string, salt: string | Buffer, options: { N?: number; r?: number; p?: number } = {}): Promise<SecretKey> {
+    if (typeof password !== 'string' || password.length === 0) throw new TypeError('Password must be a non-empty string')
+    const s = Buffer.isBuffer(salt) ? salt : Buffer.from(salt, 'utf8')
+    if (s.length < 16) throw new TypeError('Salt must be at least 16 bytes')
+    const { N = 2 ** 17, r = 8, p = 1 } = options
+    const bytes = await new Promise<Buffer>((res, rej) =>
+      scrypt(password.normalize('NFKC'), s, 32, { N, r, p, maxmem: 256 * N * r + 32 * 1024 * 1024 }, (e, k) => (e ? rej(e) : res(k))))
+    return secretOf(bytes)
   },
 
   /** Signing key pair: Ed25519 (default, ~0.3 KB tokens) or 'pq' ML-DSA-65 (post-quantum, ~4.5 KB tokens) */
   async pair(kind: 'ed25519' | 'pq' = 'ed25519'): Promise<{ privateKey: PrivateKey; publicKey: PublicKey }> {
     const kp = kind === 'pq' ? await MLDSA65.generateKeyPair() : await Ed25519.generateKeyPair()
     return {
-      privateKey: freeze({ type: 'private', kind, bytes: kp.privateKey }),
-      publicKey: freeze({ type: 'public', kind, bytes: kp.publicKey }),
+      privateKey: make<PrivateKey>({ type: 'private', kind }, kp.privateKey),
+      publicKey: make<PublicKey>({ type: 'public', kind }, kp.publicKey),
     }
   },
 
   /** Public key for a private key */
   publicOf(key: PrivateKey): PublicKey {
-    const bytes = key.kind === 'pq' ? MLDSA65.getPublicKeyFromPrivate(key.bytes) : Ed25519.getPublicKeyFromPrivate(key.bytes)
-    return freeze({ type: 'public', kind: key.kind, bytes })
+    const raw = rawBytes(key)
+    const bytes = key.kind === 'pq' ? MLDSA65.getPublicKeyFromPrivate(raw) : Ed25519.getPublicKeyFromPrivate(raw)
+    return make<PublicKey>({ type: 'public', kind: key.kind }, bytes)
   },
 
   /** Serialize a key to a prefixed string (store in env / secret manager) */
   export(key: AnyKey): string {
     const p = key.type === 'secret' ? PREFIX.secret : PREFIX[`${key.type}.${key.kind}`]
-    return p + base64UrlEncode(key.bytes)
+    return p + base64UrlEncode(rawBytes(key))
   },
 
   /** Parse a string produced by keys.export() */
@@ -88,7 +115,7 @@ export const keys = {
       const [type, kind] = tag.split('.') as ['private' | 'public', 'ed25519' | 'pq']
       const expected = kind === 'pq' ? (type === 'private' ? 32 : 1952) : 32
       if (bytes.length !== expected) throw new TypeError(`Invalid ${kind} ${type} key length`)
-      return freeze({ type, kind, bytes })
+      return type === 'private' ? make<PrivateKey>({ type, kind }, bytes) : make<PublicKey>({ type, kind }, bytes)
     }
     throw new TypeError('Unknown key format')
   },
@@ -108,7 +135,7 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
     audience: options.audience,
     subject: options.subject,
     tokenId: options.jti,
-    ...(key.type === 'secret' ? { secret: key.bytes } : { privateKey: key.bytes }),
+    ...(key.type === 'secret' ? { secret: rawBytes(key) } : { privateKey: rawBytes(key) }),
   })
   return token
 }
@@ -123,7 +150,7 @@ export async function verify<T = Record<string, unknown>>(token: string, key: Ve
   const decoded = await Token.verify<T>(token, {
     ...rest,
     algorithms: kind === 'secret' ? ['v1.local', 'v2.local'] : [ALG[kind]],
-    ...(key.type === 'secret' ? { secret: key.bytes } : { publicKey: key.bytes }),
+    ...(key.type === 'secret' ? { secret: rawBytes(key) } : { publicKey: rawBytes(key) }),
   })
   return complete ? decoded : (decoded.payload.data as T)
 }

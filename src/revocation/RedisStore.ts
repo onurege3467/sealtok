@@ -192,8 +192,8 @@ export class RedisStore extends RevocationStore {
       }
     }
 
-    const userKey = this.getKey('user', 'revoked')
-    await this.client!.sadd(userKey, userId)
+    // Own key space: never shares a key with a user's jti set (cleanup scans 'user:*'), and expires
+    await this.client!.setex(this.getKey('userrev', userId), this.config.sessionRevocationTtl!, String(now))
 
     if (this.config.debug) {
       console.log(`[sealtok] Revoked ${jtis.length} tokens for user: ${userId}`)
@@ -232,13 +232,15 @@ export class RedisStore extends RevocationStore {
     return exists !== null
   }
 
-  async isUserRevoked(userId: string): Promise<boolean> {
+  async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
     await this.ensureConnected()
+    const at = await this.client!.get(this.getKey('userrev', userId))
+    return RevocationStore.covers(at === null ? undefined : Number(at), iat)
+  }
 
-    const userKey = this.getKey('user', 'revoked')
-    const isRevoked = await this.client!.sismember(userKey, userId)
-
-    return isRevoked === 1
+  async unrevokeUser(userId: string): Promise<void> {
+    await this.ensureConnected()
+    await this.client!.del(this.getKey('userrev', userId))
   }
 
   async revokeByCompositeKey(key: string, components: Record<string, string>, exp: number, reason?: string): Promise<void> {

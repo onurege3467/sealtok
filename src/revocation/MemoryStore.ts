@@ -26,7 +26,7 @@ export class MemoryStore extends RevocationStore {
   private revokedTokens: Map<string, RevokedEntry> = new Map()
   private userTokens: Map<string, Set<string>> = new Map() // userId -> Set<jti>
   private revokedSessions: Set<string> = new Set()
-  private revokedUsers: Set<string> = new Set() // user-wide revocation, kept apart from jti values
+  private revokedUsers: Map<string, number> = new Map() // userId -> revokedAt, kept apart from jti values
   private compositeKeys: Map<string, CompositeKeyEntry> = new Map()
 
   constructor(config: RevocationStoreConfig = {}) {
@@ -116,15 +116,13 @@ export class MemoryStore extends RevocationStore {
   }
 
   /**
-   * Revoke all tokens for a user
-   * Note: This only revokes tokens that are already tracked.
-   * Future tokens from this user will need to be rejected at application level.
+   * Revoke all tokens issued to a user up to now (tokens issued later stay valid)
    */
   async revokeAllForUser(userId: string, reason?: string): Promise<void> {
     const jtis = this.userTokens.get(userId)
     const now = Math.floor(Date.now() / 1000)
 
-    this.revokedUsers.add(userId)
+    this.revokedUsers.set(userId, now)
     if (jtis) {
       for (const jti of jtis) {
         const entry = this.revokedTokens.get(jti)
@@ -169,8 +167,12 @@ export class MemoryStore extends RevocationStore {
   /**
    * Check if a user's all tokens should be rejected
    */
-  async isUserRevoked(userId: string): Promise<boolean> {
-    return this.revokedUsers.has(userId)
+  async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
+    return RevocationStore.covers(this.revokedUsers.get(userId), iat)
+  }
+
+  async unrevokeUser(userId: string): Promise<void> {
+    this.revokedUsers.delete(userId)
   }
 
   /**

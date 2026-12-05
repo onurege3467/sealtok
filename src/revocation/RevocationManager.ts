@@ -3,7 +3,8 @@
  */
 
 import { RevocationStore, RevocationIdentifier } from './types.js'
-import type { DecodedToken } from '../types/index.js'
+import type { DecodedToken, VerifyOptions } from '../types/index.js'
+import { Token } from '../core/Token.js'
 import { IdentifierExtractor } from './IdentifierExtractor.js'
 import type { ExtractedIdentifiers, IdentifierConfig } from '../types/identifiers.js'
 
@@ -35,27 +36,27 @@ export class RevocationManager {
   }
 
   /**
-   * Revoke a token
+   * A raw token string is verified before it is trusted: an unverified token would let anyone
+   * who can reach a revoke endpoint revoke someone else's jti/user/session.
+   */
+  private async verified(token: string | DecodedToken, verifyOptions?: VerifyOptions): Promise<DecodedToken> {
+    if (typeof token !== 'string') return token
+    if (!verifyOptions) {
+      throw new Error('revokeToken(string) needs verify options ({ secret } or { publicKey }); or pass the result of verify(token, key, { complete: true })')
+    }
+    return Token.verify(token, { ...verifyOptions, skipRevocationCheck: true })
+  }
+
+  /**
+   * Revoke a token. Pass a token you already verified (`verify(..., { complete: true })`),
+   * or a raw string plus verify options so it is verified first.
    */
   async revokeToken(
     token: string | DecodedToken,
-    reason?: string
+    reason?: string,
+    verifyOptions?: VerifyOptions
   ): Promise<void> {
-    let identifier: RevocationIdentifier
-
-    if (typeof token === 'string') {
-      // If string, we need to decode it first (without verification)
-      // This is safe as we're just extracting the jti
-      const { decodeToken } = await import('../core/Token.js')
-      try {
-        const decoded = decodeToken(token)
-        identifier = RevocationStore.extractIdentifier(decoded, reason)
-      } catch (error) {
-        throw new Error(`Failed to decode token for revocation: ${(error as Error).message}`)
-      }
-    } else {
-      identifier = RevocationStore.extractIdentifier(token, reason)
-    }
+    const identifier = RevocationStore.extractIdentifier(await this.verified(token, verifyOptions), reason)
 
     if (!identifier.jti) {
       throw new Error('Cannot revoke token without jti claim')
@@ -121,24 +122,12 @@ export class RevocationManager {
   async revokeTokenFlexible(
     token: string | DecodedToken,
     config?: IdentifierConfig,
-    reason?: string
+    reason?: string,
+    verifyOptions?: VerifyOptions
   ): Promise<void> {
-    let payload: any
-    let exp: number | undefined
-
-    if (typeof token === 'string') {
-      const { decodeToken } = await import('../core/Token.js')
-      try {
-        const decoded = decodeToken(token)
-        payload = decoded.payload
-        exp = decoded.payload.exp
-      } catch (error) {
-        throw new Error(`Failed to decode token for revocation: ${(error as Error).message}`)
-      }
-    } else {
-      payload = token.payload
-      exp = token.payload.exp
-    }
+    const decoded = await this.verified(token, verifyOptions)
+    const payload: any = decoded.payload
+    const exp = decoded.payload.exp
 
     const mergedConfig = this.mergeConfigs(this.config.identifierConfig, config)
     const identifiers = IdentifierExtractor.extractIdentifiers(payload, mergedConfig)
@@ -182,7 +171,7 @@ export class RevocationManager {
   }
 
   /**
-   * Revoke all tokens for a user
+   * Revoke every token issued to a user up to now (tokens issued later stay valid)
    */
   async revokeUser(userId: string, reason?: string): Promise<void> {
     await this.store.revokeAllForUser(userId, reason)
@@ -190,6 +179,11 @@ export class RevocationManager {
     if (this.config.debug) {
       console.log(`[sealtok] All tokens revoked for user: ${userId}${reason ? ` (${reason})` : ''}`)
     }
+  }
+
+  /** Undo revokeUser() */
+  async unrevokeUser(userId: string): Promise<void> {
+    await this.store.unrevokeUser(userId)
   }
 
   /**
@@ -250,7 +244,7 @@ export class RevocationManager {
 
     // Check if user is revoked
     if (identifiers.userId) {
-      const isUserRevoked = await this.isUserRevoked(identifiers.userId)
+      const isUserRevoked = await this.store.isUserRevoked(identifiers.userId, token.payload.iat ?? 0)
       if (isUserRevoked) {
         if (this.config.debug) {
           console.log(`[sealtok] User revoked: ${identifiers.userId}`)
@@ -283,8 +277,8 @@ export class RevocationManager {
   /**
    * Check if a user is revoked
    */
-  async isUserRevoked(userId: string): Promise<boolean> {
-    return this.store.isUserRevoked(userId)
+  async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
+    return this.store.isUserRevoked(userId, iat)
   }
 
   /**

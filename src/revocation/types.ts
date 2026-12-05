@@ -37,7 +37,7 @@ export interface RevocationStoreConfig {
   identifierConfig?: IdentifierConfig
   /** Seconds a revocation outlives the token's exp; keep ≥ the largest verify clockTolerance (default 300) */
   expiryGraceSeconds?: number
-  /** Seconds a session revocation is kept when the session's token lifetime is unknown (Redis; default 30 days) */
+  /** Seconds a session or user-wide revocation is kept in Redis; keep ≥ your longest token lifetime (default 30 days) */
   sessionRevocationTtl?: number
 }
 
@@ -113,7 +113,8 @@ export abstract class RevocationStore {
   abstract getRevokedTokensForUser(userId: string): Promise<string[]> // Returns JTIs
 
   /**
-   * Revoke all tokens for a user
+   * Revoke every token issued to a user up to now. Tokens issued later stay valid;
+   * blocking an account for good is an application decision, not a token one.
    */
   abstract revokeAllForUser(userId: string, reason?: string): Promise<void>
 
@@ -128,9 +129,19 @@ export abstract class RevocationStore {
   abstract isSessionRevoked(sessionId: string): Promise<boolean>
 
   /**
-   * Check if a user's all tokens should be rejected
+   * Check whether a user-wide revocation covers a token.
+   * With `iat`, only tokens issued at or before the revocation are covered, so the user can sign in again.
+   * Without `iat`, returns whether any user-wide revocation is on record.
    */
-  abstract isUserRevoked(userId: string): Promise<boolean>
+  abstract isUserRevoked(userId: string, iat?: number): Promise<boolean>
+
+  /** Remove a user-wide revocation (tokens already revoked one by one stay revoked) */
+  abstract unrevokeUser(userId: string): Promise<void>
+
+  /** True when a user revocation made at `revokedAt` covers a token issued at `iat` */
+  protected static covers(revokedAt: number | undefined, iat?: number): boolean {
+    return revokedAt !== undefined && (iat === undefined || iat <= revokedAt)
+  }
 
   /**
    * Revoke by composite key

@@ -21,6 +21,7 @@ const MARKER_IAT = 0x06
 const MARKER_JTI = 0x07
 const MARKER_DATA = 0x08
 const MARKER_END = 0x00
+const LONG = 0xffff // length escape: a 4-byte length follows
 
 export class BinaryFormat {
   /**
@@ -63,84 +64,34 @@ export class BinaryFormat {
   /**
    * Encode payload to binary format
    * Format: [marker] [length (2 bytes)] [data] ... [MARKER_END]
+   * A field of >= 0xFFFF bytes uses [marker] [0xFFFF] [length (4 bytes)] [data].
+   * Older decoders still read every field below 64 KB unchanged.
    */
   static encodePayload(payload: TokenPayload): Buffer {
-    const chunks: Buffer[] = []
-    
-    if (payload.iss !== undefined) {
-      const data = Buffer.from(payload.iss, 'utf8')
-      const chunk = Buffer.allocUnsafe(3 + data.length)
-      chunk[0] = MARKER_ISS
-      chunk.writeUInt16BE(data.length, 1)
-      data.copy(chunk, 3)
-      chunks.push(chunk)
+    const fields: Array<[number, Buffer]> = []
+    const str = (m: number, v: string) => fields.push([m, Buffer.from(v, 'utf8')])
+    const u32 = (m: number, v: number) => { const b = Buffer.allocUnsafe(4); b.writeUInt32BE(v, 0); fields.push([m, b]) }
+    if (payload.iss !== undefined) str(MARKER_ISS, payload.iss)
+    if (payload.sub !== undefined) str(MARKER_SUB, payload.sub)
+    if (payload.aud !== undefined) str(MARKER_AUD, Array.isArray(payload.aud) ? payload.aud.join('\x00') : payload.aud)
+    if (payload.exp !== undefined) u32(MARKER_EXP, payload.exp)
+    if (payload.nbf !== undefined) u32(MARKER_NBF, payload.nbf)
+    if (payload.iat !== undefined) u32(MARKER_IAT, payload.iat)
+    if (payload.jti !== undefined) str(MARKER_JTI, payload.jti)
+    if (payload.data !== undefined) str(MARKER_DATA, JSON.stringify(payload.data))
+
+    let size = 1
+    for (const [, d] of fields) size += (d.length >= LONG ? 7 : 3) + d.length
+    const out = Buffer.allocUnsafe(size)
+    let o = 0
+    for (const [m, d] of fields) {
+      out[o] = m
+      if (d.length >= LONG) { out.writeUInt16BE(LONG, o + 1); out.writeUInt32BE(d.length, o + 3); o += 7 }
+      else { out.writeUInt16BE(d.length, o + 1); o += 3 }
+      o += d.copy(out, o)
     }
-    
-    if (payload.sub !== undefined) {
-      const data = Buffer.from(payload.sub, 'utf8')
-      const chunk = Buffer.allocUnsafe(3 + data.length)
-      chunk[0] = MARKER_SUB
-      chunk.writeUInt16BE(data.length, 1)
-      data.copy(chunk, 3)
-      chunks.push(chunk)
-    }
-    
-    if (payload.aud !== undefined) {
-      const audStr = Array.isArray(payload.aud) ? payload.aud.join('\x00') : payload.aud
-      const data = Buffer.from(audStr, 'utf8')
-      const chunk = Buffer.allocUnsafe(3 + data.length)
-      chunk[0] = MARKER_AUD
-      chunk.writeUInt16BE(data.length, 1)
-      data.copy(chunk, 3)
-      chunks.push(chunk)
-    }
-    
-    if (payload.exp !== undefined) {
-      const chunk = Buffer.allocUnsafe(7)
-      chunk[0] = MARKER_EXP
-      chunk.writeUInt16BE(4, 1)
-      chunk.writeUInt32BE(payload.exp, 3)
-      chunks.push(chunk)
-    }
-    
-    if (payload.nbf !== undefined) {
-      const chunk = Buffer.allocUnsafe(7)
-      chunk[0] = MARKER_NBF
-      chunk.writeUInt16BE(4, 1)
-      chunk.writeUInt32BE(payload.nbf, 3)
-      chunks.push(chunk)
-    }
-    
-    if (payload.iat !== undefined) {
-      const chunk = Buffer.allocUnsafe(7)
-      chunk[0] = MARKER_IAT
-      chunk.writeUInt16BE(4, 1)
-      chunk.writeUInt32BE(payload.iat, 3)
-      chunks.push(chunk)
-    }
-    
-    if (payload.jti !== undefined) {
-      const data = Buffer.from(payload.jti, 'utf8')
-      const chunk = Buffer.allocUnsafe(3 + data.length)
-      chunk[0] = MARKER_JTI
-      chunk.writeUInt16BE(data.length, 1)
-      data.copy(chunk, 3)
-      chunks.push(chunk)
-    }
-    
-    if (payload.data !== undefined) {
-      const data = Buffer.from(JSON.stringify(payload.data), 'utf8')
-      const chunk = Buffer.allocUnsafe(3 + data.length)
-      chunk[0] = MARKER_DATA
-      chunk.writeUInt16BE(data.length, 1)
-      data.copy(chunk, 3)
-      chunks.push(chunk)
-    }
-    
-    // Add end marker
-    chunks.push(Buffer.from([MARKER_END]))
-    
-    return Buffer.concat(chunks)
+    out[o] = MARKER_END
+    return out
   }
 
   /**
@@ -152,55 +103,35 @@ export class BinaryFormat {
     
     while (offset < buffer.length) {
       const marker = buffer[offset]
-      
-      if (marker === MARKER_END) {
-        break
+      if (marker === MARKER_END) break
+      if (offset + 3 > buffer.length) throw new Error('Invalid payload: truncated data')
+      let length = buffer.readUInt16BE(offset + 1)
+      let start = offset + 3
+      if (length === LONG) {
+        if (start + 4 > buffer.length) throw new Error('Invalid payload: truncated data')
+        length = buffer.readUInt32BE(start)
+        start += 4
       }
-      
-      if (offset + 3 > buffer.length) {
-        throw new Error('Invalid payload: truncated data')
-      }
-      
-      const length = buffer.readUInt16BE(offset + 1)
-      
-      if (offset + 3 + length > buffer.length) {
-        throw new Error('Invalid payload: data exceeds buffer')
-      }
-      
-      const data = buffer.subarray(offset + 3, offset + 3 + length)
+      if (start + length > buffer.length) throw new Error('Invalid payload: data exceeds buffer')
+      const data = buffer.subarray(start, start + length)
+      const num = () => { if (length !== 4) throw new Error('Invalid payload: bad number field'); return data.readUInt32BE(0) }
       
       switch (marker) {
-        case MARKER_ISS:
-          payload.iss = data.toString('utf8')
-          break
-        case MARKER_SUB:
-          payload.sub = data.toString('utf8')
-          break
-        case MARKER_AUD:
+        case MARKER_ISS: payload.iss = data.toString('utf8'); break
+        case MARKER_SUB: payload.sub = data.toString('utf8'); break
+        case MARKER_AUD: {
           const audStr = data.toString('utf8')
           payload.aud = audStr.includes('\x00') ? audStr.split('\x00') : audStr
           break
-        case MARKER_EXP:
-          payload.exp = data.readUInt32BE(0)
-          break
-        case MARKER_NBF:
-          payload.nbf = data.readUInt32BE(0)
-          break
-        case MARKER_IAT:
-          payload.iat = data.readUInt32BE(0)
-          break
-        case MARKER_JTI:
-          payload.jti = data.toString('utf8')
-          break
-        case MARKER_DATA:
-          payload.data = JSON.parse(data.toString('utf8'))
-          break
-        default:
-          // Unknown marker, skip
-          break
+        }
+        case MARKER_EXP: payload.exp = num(); break
+        case MARKER_NBF: payload.nbf = num(); break
+        case MARKER_IAT: payload.iat = num(); break
+        case MARKER_JTI: payload.jti = data.toString('utf8'); break
+        case MARKER_DATA: payload.data = JSON.parse(data.toString('utf8')); break
+        default: break // unknown marker, skip
       }
-      
-      offset += 3 + length
+      offset = start + length
     }
     
     return payload
@@ -243,25 +174,9 @@ export class BinaryFormat {
   }
 
   /**
-   * Get size estimate for payload
+   * Exact encoded size of a payload (header + size prefix included)
    */
   static getEncodedSize(payload: TokenPayload): number {
-    let size = HEADER_SIZE + 2 // header + size prefix
-    
-    if (payload.iss) size += 3 + Buffer.byteLength(payload.iss, 'utf8')
-    if (payload.sub) size += 3 + Buffer.byteLength(payload.sub, 'utf8')
-    if (payload.aud) {
-      const audStr = Array.isArray(payload.aud) ? payload.aud.join('\x00') : payload.aud
-      size += 3 + Buffer.byteLength(audStr, 'utf8')
-    }
-    if (payload.exp) size += 7
-    if (payload.nbf) size += 7
-    if (payload.iat) size += 7
-    if (payload.jti) size += 3 + Buffer.byteLength(payload.jti, 'utf8')
-    if (payload.data) size += 3 + Buffer.byteLength(JSON.stringify(payload.data), 'utf8')
-    
-    size += 1 // MARKER_END
-    
-    return size
+    return HEADER_SIZE + 2 + this.encodePayload(payload).length
   }
 }
