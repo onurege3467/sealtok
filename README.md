@@ -145,7 +145,7 @@ const token = await sign(payload, key, options?)
 | `audience` | `string \| string[]` | none | Sets `aud`. |
 | `subject` | `string` | none | Sets `sub`. |
 | `jti` | `string \| () => string` | none | Sets the token ID. **Required if you want to revoke individual tokens.** |
-| `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. Both are compact; `binary` is the default and the slightly smaller of the two. |
+| `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. `binary` is the default and slightly smaller, but limits each field (including the JSON-encoded payload) to 65,535 bytes; larger payloads make `sign` throw a `RangeError`. Use `'protobuf'` for bigger payloads. |
 
 `iat` (issued at) is always set. Time units are case-insensitive. A number is always milliseconds: `expiresIn: 60` means 60 ms, not 60 seconds.
 
@@ -518,6 +518,8 @@ Your claims move from the top level into `data`. `verify` returns `data` directl
 **Why is a number in `expiresIn` milliseconds?** For consistency with `setTimeout` and `Date`. Use strings such as `'15m'` to avoid mistakes.
 
 **Does it work in browsers, Deno or Bun?** It targets Node.js and uses `node:crypto`. Bun and Deno's Node compatibility layer may work but are not tested.
+
+**How large can a payload be?** With the default `binary` format, the JSON-encoded payload is limited to 65,535 bytes. With `format: 'protobuf'` the only limit is `maxTokenLength` on the verifying side (256 KB by default). Keep tokens small anyway: they travel with every request.
 
 **Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec. The peer dependency entry is left over and will be removed.
 
