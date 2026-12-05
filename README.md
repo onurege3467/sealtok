@@ -46,6 +46,7 @@ For most apps, that is all you need.
 - [Recipes](#recipes)
 - [API reference](#api-reference)
 - [Migrating](#migrating)
+- [History](#history)
 - [FAQ](#faq)
 - [Development](#development)
 
@@ -508,6 +509,19 @@ The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these
 | `TokenExpiredError`, `JsonWebTokenError` | `TokenExpiredError`, `SealtokError` |
 
 Your claims move from the top level into `data`. `verify` returns `data` directly, so application code usually does not change.
+
+## History
+
+sealtok did not start as a public package. It began in 2019 as a closed-source token engine for commercial and private projects, was developed privately for more than six years, and was opened up later.
+
+| When | What happened |
+|---|---|
+| 2019 | Built as a private token engine for closed-source commercial work: AES-256-GCM encryption, Ed25519 signatures, and a compact binary format with a Protocol Buffers option, all in TypeScript. |
+| 2020–2021 | Hardened as it matured: one `Token` API, benchmarks, strict TypeScript, faster buffer handling and safe concurrent token generation. |
+| 2022 | Revocation added: in memory, on Redis for distributed systems and on SQLite for persistent storage. |
+| 2023–2024 | Composite keys, configurable identifier paths and fallback chains made it work for multi-tenant apps. Version 1.0 was prepared at the end of 2024. |
+| 2026 | Open-sourced on GitHub and npm as `webtoken`. |
+| December 2026 | A security review of `webtoken` found serious flaws, so the package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API, passed a full security audit, and was published as `sealtok`. |
 
 ## FAQ
 
