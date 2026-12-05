@@ -35,6 +35,10 @@ export interface RevocationStoreConfig {
   debug?: boolean
   /** Identifier configuration for extracting tokens */
   identifierConfig?: IdentifierConfig
+  /** Seconds a revocation outlives the token's exp; keep ≥ the largest verify clockTolerance (default 300) */
+  expiryGraceSeconds?: number
+  /** Seconds a session revocation is kept when the session's token lifetime is unknown (Redis; default 30 days) */
+  sessionRevocationTtl?: number
 }
 
 /**
@@ -81,9 +85,16 @@ export abstract class RevocationStore {
       autoCleanupInterval: 60000, // 60 seconds default
       keyPrefix: 'webtoken:revoke:',
       debug: false,
+      expiryGraceSeconds: 300,
+      sessionRevocationTtl: 30 * 86400,
       ...config,
     }
     this.identifierConfig = config.identifierConfig
+  }
+
+  /** Revocations with exp below this unix time are expired (exp + grace, so they cover verify's clockTolerance) */
+  protected cutoff(): number {
+    return Math.floor(Date.now() / 1000) - (this.config.expiryGraceSeconds ?? 300)
   }
 
   /**

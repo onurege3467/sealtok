@@ -201,10 +201,10 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT 1 FROM revoked_tokens 
-      WHERE jti = ? AND exp > ?
+      WHERE jti = ? AND exp >= ?
     `)
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     const result = stmt.get(jti, now)
 
     return result !== undefined
@@ -215,10 +215,10 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT 1 FROM revoked_tokens 
-      WHERE composite_key = ? AND exp > ?
+      WHERE composite_key = ? AND exp >= ?
     `)
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     const result = stmt.get(key, now)
 
     return result !== undefined
@@ -229,10 +229,10 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT jti FROM revoked_tokens 
-      WHERE user_id = ? AND exp > ?
+      WHERE user_id = ? AND exp >= ?
     `)
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     const results = stmt.all(userId, now)
 
     return results.map((row: any) => row.jti)
@@ -246,10 +246,10 @@ export class SQLiteStore extends RevocationStore {
     const updateStmt = this.db!.prepare(`
       UPDATE revoked_tokens 
       SET revoked_at = ?, reason = ?
-      WHERE user_id = ? AND exp > ?
+      WHERE user_id = ? AND exp >= ?
     `)
 
-    updateStmt.run(now, reason || 'User revoked', userId, now)
+    updateStmt.run(Math.floor(Date.now() / 1000), reason || 'User revoked', userId, this.cutoff())
 
     const userStmt = this.db!.prepare(`
       INSERT OR REPLACE INTO revoked_users 
@@ -267,11 +267,11 @@ export class SQLiteStore extends RevocationStore {
   async revokeSession(sessionId: string, reason?: string): Promise<void> {
     await this.ensureInitialized()
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
 
     const findStmt = this.db!.prepare(`
       SELECT jti FROM revoked_tokens 
-      WHERE session_id = ? AND exp > ?
+      WHERE session_id = ? AND exp >= ?
     `)
 
     const result = findStmt.get(sessionId, now)
@@ -316,7 +316,7 @@ export class SQLiteStore extends RevocationStore {
   async cleanup(): Promise<number> {
     await this.ensureInitialized()
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
 
     const tokensStmt = this.db!.prepare(`
       DELETE FROM revoked_tokens WHERE exp < ?
@@ -326,7 +326,7 @@ export class SQLiteStore extends RevocationStore {
     const sessionsStmt = this.db!.prepare(`
       DELETE FROM revoked_sessions 
       WHERE jti NOT IN (
-        SELECT jti FROM revoked_tokens WHERE exp > ?
+        SELECT jti FROM revoked_tokens WHERE exp >= ?
       ) AND jti IS NOT NULL
     `)
     sessionsStmt.run(now)

@@ -54,7 +54,7 @@ export class ProtobufFormat {
       }
       
       const byte = buffer[offset + bytesRead]
-      value |= (byte & 0x7f) << shift
+      value += (byte & 0x7f) * 2 ** shift // unsigned: never negative
       bytesRead++
       
       if ((byte & 0x80) === 0) {
@@ -160,7 +160,10 @@ export class ProtobufFormat {
             offset += bytesRead
           } else if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
             const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
+            if (offset + lenBytes + length > buffer.length) throw new Error('Invalid field length')
             offset += lenBytes + length
+          } else {
+            throw new Error('Unsupported wire type')
           }
           break
       }
@@ -297,7 +300,10 @@ export class ProtobufFormat {
             offset += bytesRead
           } else if (wireType === WIRE_TYPE_LENGTH_DELIMITED) {
             const { value: length, bytesRead: lenBytes } = this.decodeVarint(buffer, offset)
+            if (offset + lenBytes + length > buffer.length) throw new Error('Invalid field length')
             offset += lenBytes + length
+          } else {
+            throw new Error('Unsupported wire type')
           }
           break
       }

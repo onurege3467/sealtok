@@ -511,7 +511,7 @@ describe('Advanced Revocation Features', () => {
       })
 
       it('should return false for expired composite key', async () => {
-        const pastExp = Math.floor(Date.now() / 1000) - 100
+        const pastExp = Math.floor(Date.now() / 1000) - 1000
         await store.revokeByCompositeKey(
           'expired-key',
           { id: '123' },
@@ -523,7 +523,7 @@ describe('Advanced Revocation Features', () => {
       })
 
       it('should cleanup expired composite keys', async () => {
-        const pastExp = Math.floor(Date.now() / 1000) - 100
+        const pastExp = Math.floor(Date.now() / 1000) - 1000
         await store.revokeByCompositeKey('old-key', { id: '1' }, pastExp)
 
         const cleaned = await store.cleanup()
@@ -601,7 +601,7 @@ describe('Advanced Revocation Features', () => {
       })
 
       it('should return false for expired composite key', async () => {
-        const pastExp = Math.floor(Date.now() / 1000) - 100
+        const pastExp = Math.floor(Date.now() / 1000) - 1000
         await store.revokeByCompositeKey('expired-key', { id: '123' }, pastExp)
 
         const isRevoked = await store.isCompositeKeyRevoked('expired-key')
@@ -609,7 +609,7 @@ describe('Advanced Revocation Features', () => {
       })
 
       it('should cleanup expired composite keys', async () => {
-        const pastExp = Math.floor(Date.now() / 1000) - 100
+        const pastExp = Math.floor(Date.now() / 1000) - 1000
         await store.revokeByCompositeKey('old-key', { id: '1' }, pastExp)
 
         const cleaned = await store.cleanup()

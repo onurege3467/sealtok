@@ -89,7 +89,7 @@ export class RedisStore extends RevocationStore {
 
   private calculateTTL(exp: number): number {
     const now = Math.floor(Date.now() / 1000)
-    const ttl = exp - now
+    const ttl = exp + (this.config.expiryGraceSeconds ?? 300) - now
     return Math.max(ttl, 1)
   }
 
@@ -210,12 +210,12 @@ export class RedisStore extends RevocationStore {
       await this.revoke({
         jti,
         sessionId,
-        exp: Math.floor(Date.now() / 1000) + 86400,
+        exp: Math.floor(Date.now() / 1000) + this.config.sessionRevocationTtl!,
         revokedAt: Math.floor(Date.now() / 1000),
         reason: reason || 'Session revoked',
       })
     } else {
-      await this.client!.setex(sessionKey, 86400, 'revoked')
+      await this.client!.setex(sessionKey, this.config.sessionRevocationTtl!, 'revoked')
     }
 
     if (this.config.debug) {

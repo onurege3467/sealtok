@@ -68,8 +68,8 @@ describe('Token Revocation', () => {
       // Add expired token
       await store.revoke({
         jti: 'expired-token',
-        exp: Math.floor(Date.now() / 1000) - 100, // Already expired
-        revokedAt: Math.floor(Date.now() / 1000) - 200,
+        exp: Math.floor(Date.now() / 1000) - 1000, // Already expired
+        revokedAt: Math.floor(Date.now() / 1000) - 2000,
       })
 
       const cleaned = await store.cleanup()
@@ -85,8 +85,8 @@ describe('Token Revocation', () => {
       // Add expired token
       await store.revoke({
         jti: 'auto-expired',
-        exp: Math.floor(Date.now() / 1000) - 100,
-        revokedAt: Math.floor(Date.now() / 1000) - 200,
+        exp: Math.floor(Date.now() / 1000) - 1000,
+        revokedAt: Math.floor(Date.now() / 1000) - 2000,
       })
 
       // Wait for cleanup
