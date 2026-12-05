@@ -2,13 +2,13 @@
  * Configuration management and validation
  */
 
-import type { WebTokenConfig, TokenPayload, Algorithm, TokenFormat, TimeValue } from '../types/index.js'
+import type { TokenConfig, TokenPayload, Algorithm, TokenFormat, TimeValue } from '../types/index.js'
 import { ALGORITHMS } from '../types/index.js'
 import { parseTimeValue } from '../utils/index.js'
 
-export interface ValidatedConfig<TPayload = Record<string, unknown>> extends WebTokenConfig<TPayload> {
-  performance: Required<NonNullable<WebTokenConfig<TPayload>['performance']>>
-  security: Required<NonNullable<WebTokenConfig<TPayload>['security']>>
+export interface ValidatedConfig<TPayload = Record<string, unknown>> extends TokenConfig<TPayload> {
+  performance: Required<NonNullable<TokenConfig<TPayload>['performance']>>
+  security: Required<NonNullable<TokenConfig<TPayload>['security']>>
 }
 
 export const DEFAULT_PERFORMANCE = {
@@ -27,7 +27,7 @@ export class Config {
   /**
    * Validate and normalize configuration
    */
-  static validate<TPayload>(config: WebTokenConfig<TPayload>): ValidatedConfig<TPayload> {
+  static validate<TPayload>(config: TokenConfig<TPayload>): ValidatedConfig<TPayload> {
     // Validate required fields
     if (!config.algorithm) {
       throw new Error('Algorithm is required')

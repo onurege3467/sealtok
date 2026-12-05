@@ -152,17 +152,17 @@ export abstract class RevocationStore {
       try {
         const cleaned = await this.cleanup()
         if (this.config.debug && cleaned > 0) {
-          console.log(`[WebToken] Cleanup removed ${cleaned} expired entries`)
+          console.log(`[sigil] Cleanup removed ${cleaned} expired entries`)
         }
       } catch (error) {
         if (this.config.debug) {
-          console.error('[WebToken] Cleanup error:', error)
+          console.error('[sigil] Cleanup error:', error)
         }
       }
     }, interval)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Auto-cleanup started with ${interval}ms interval`)
+      console.log(`[sigil] Auto-cleanup started with ${interval}ms interval`)
     }
   }
 
@@ -175,7 +175,7 @@ export abstract class RevocationStore {
       this.cleanupTimer = undefined
       
       if (this.config.debug) {
-        console.log('[WebToken] Auto-cleanup stopped')
+        console.log('[sigil] Auto-cleanup stopped')
       }
     }
   }

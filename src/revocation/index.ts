@@ -1,5 +1,5 @@
 /**
- * Token revocation system for @onurege3467/webtoken
+ * Token revocation system for sigil
  * 
  * Provides multiple storage backends:
  * - MemoryStore: In-memory storage for single-server apps

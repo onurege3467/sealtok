@@ -1,7 +1,7 @@
 {
-  "name": "@onurege3467/webtoken",
-  "version": "2.0.0",
-  "description": "High-performance, secure, and type-safe alternative to JWT with encrypted payloads",
+  "name": "sigil",
+  "version": "1.0.0",
+  "description": "Fast, minimal, post-quantum ready tokens for Node.js. Encrypted or signed \u2014 a modern JWT alternative.",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -18,8 +18,7 @@
     }
   },
   "files": [
-    "dist",
-    "proto"
+    "dist"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -34,16 +33,18 @@
     "prepack": "npm run build"
   },
   "keywords": [
-    "jwt",
     "token",
-    "authentication",
-    "security",
+    "jwt",
+    "jwt-alternative",
+    "paseto",
+    "auth",
     "encryption",
     "aes-gcm",
     "ed25519",
-    "typescript",
-    "paseto",
-    "webtoken"
+    "ml-dsa",
+    "post-quantum",
+    "pqc",
+    "typescript"
   ],
   "author": "Onur Ege <onurege3467@gmail.com>",
   "license": "MIT",
@@ -72,5 +73,14 @@
     "better-sqlite3": ">=11",
     "ioredis": ">=5",
     "protobufjs": ">=7"
-  }
+  },
+  "homepage": "https://onurege3467.github.io/webToken/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onurege3467/webToken.git"
+  },
+  "bugs": {
+    "url": "https://github.com/onurege3467/webToken/issues"
+  },
+  "sideEffects": false
 }

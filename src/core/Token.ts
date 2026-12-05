@@ -5,7 +5,7 @@
 import { hkdfSync, randomUUID } from 'node:crypto'
 import type { 
   Algorithm,
-  WebTokenConfig, 
+  TokenConfig, 
   VerifyOptions, 
   DecodedToken, 
   TokenResult,
@@ -13,7 +13,7 @@ import type {
   TokenPayload
 } from '../types/index.js'
 import { 
-  WebTokenError,
+  SigilError,
   TokenExpiredError,
   TokenNotBeforeError,
   InvalidTokenError,
@@ -57,7 +57,7 @@ export class Token {
    * public: base64url(header || encoded) . base64url(Ed25519(header || encoded))
    */
   static async create<TPayload = Record<string, unknown>>(
-    config: WebTokenConfig<TPayload>
+    config: TokenConfig<TPayload>
   ): Promise<TokenResult> {
     const validatedConfig = Config.validate(config)
     const payload = Config.buildPayload(validatedConfig)
@@ -70,7 +70,7 @@ export class Token {
     const headerBytes = BinaryFormat.encodeHeader(header)
     const encoded = Encoder.encode(header, payload as TokenPayload, validatedConfig.format)
     if (encoded.length > validatedConfig.performance.maxPayloadSize) {
-      throw new WebTokenError('Payload exceeds maxPayloadSize', 'PAYLOAD_TOO_LARGE')
+      throw new SigilError('Payload exceeds maxPayloadSize', 'PAYLOAD_TOO_LARGE')
     }
     const engine = new CryptoEngine(alg)
 
@@ -213,7 +213,7 @@ export class Token {
         const identifiers = IdentifierExtractor.extractIdentifiers(payload, mergedConfig)
         
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const isRevoked = await manager.checkRevoked(decodedToken as DecodedToken<any>)
+        const isRevoked = await manager.checkRevoked(decodedToken as DecodedToken<any>, mergedConfig)
 
         if (isRevoked) {
           if (options.onRevoked) {
@@ -251,7 +251,7 @@ export class Token {
         },
       }
     } catch (error) {
-      if (error instanceof WebTokenError) {
+      if (error instanceof SigilError) {
         throw error
       }
       throw new InvalidTokenError(`Token verification failed: ${(error as Error).message}`)
@@ -333,7 +333,7 @@ export class Token {
 
 // Export main functions for convenience
 export async function createToken<TPayload = Record<string, unknown>>(
-  config: WebTokenConfig<TPayload>
+  config: TokenConfig<TPayload>
 ): Promise<TokenResult> {
   return Token.create(config)
 }

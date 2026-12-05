@@ -1,5 +1,5 @@
 /**
- * Core types and interfaces for @onurege3467/webtoken
+ * Core types and interfaces for sigil
  * Provides type-safe token operations with full TypeScript support
  */
 
@@ -25,7 +25,7 @@ export interface TokenPayload<T = Record<string, unknown>> {
   data?: T
 }
 
-export interface WebTokenConfig<TPayload = Record<string, unknown>> {
+export interface TokenConfig<TPayload = Record<string, unknown>> {
   format: TokenFormat
   algorithm: Algorithm
   expiresIn: TimeValue
@@ -111,49 +111,49 @@ export interface IEncoder {
   getEncodedSize(payload: TokenPayload): number
 }
 
-export class WebTokenError extends Error {
+export class SigilError extends Error {
   constructor(message: string, public code: string) {
     super(message)
-    this.name = 'WebTokenError'
+    this.name = 'SigilError'
   }
 }
 
-export class TokenExpiredError extends WebTokenError {
+export class TokenExpiredError extends SigilError {
   constructor(public expiredAt: Date) {
     super('Token has expired', 'TOKEN_EXPIRED')
     this.name = 'TokenExpiredError'
   }
 }
 
-export class TokenNotBeforeError extends WebTokenError {
+export class TokenNotBeforeError extends SigilError {
   constructor(public notBefore: Date) {
     super('Token not active yet', 'TOKEN_NOT_BEFORE')
     this.name = 'TokenNotBeforeError'
   }
 }
 
-export class InvalidTokenError extends WebTokenError {
+export class InvalidTokenError extends SigilError {
   constructor(message: string) {
     super(message, 'INVALID_TOKEN')
     this.name = 'InvalidTokenError'
   }
 }
 
-export class InvalidSignatureError extends WebTokenError {
+export class InvalidSignatureError extends SigilError {
   constructor() {
     super('Invalid token signature', 'INVALID_SIGNATURE')
     this.name = 'InvalidSignatureError'
   }
 }
 
-export class AlgorithmMismatchError extends WebTokenError {
+export class AlgorithmMismatchError extends SigilError {
   constructor(expected: Algorithm, received: Algorithm) {
     super(`Algorithm mismatch: expected ${expected}, received ${received}`, 'ALGORITHM_MISMATCH')
     this.name = 'AlgorithmMismatchError'
   }
 }
 
-export class TokenRevokedError extends WebTokenError {
+export class TokenRevokedError extends SigilError {
   constructor(
     public jti: string,
     public revokedAt: Date,

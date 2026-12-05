@@ -64,7 +64,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked token: ${identifier.jti}`)
+      console.log(`[sigil] Revoked token: ${identifier.jti}`)
     }
   }
 
@@ -144,7 +144,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked all tokens for user: ${userId}`)
+      console.log(`[sigil] Revoked all tokens for user: ${userId}`)
     }
   }
 
@@ -163,7 +163,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked session: ${sessionId}`)
+      console.log(`[sigil] Revoked session: ${sessionId}`)
     }
   }
 
@@ -199,7 +199,7 @@ export class MemoryStore extends RevocationStore {
     this.compositeKeys.set(key, entry)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked composite key: ${key}`)
+      console.log(`[sigil] Revoked composite key: ${key}`)
     }
   }
 
@@ -263,7 +263,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug && cleaned > 0) {
-      console.log(`[WebToken] MemoryStore cleaned ${cleaned} expired entries`)
+      console.log(`[sigil] MemoryStore cleaned ${cleaned} expired entries`)
     }
 
     return cleaned
@@ -280,7 +280,7 @@ export class MemoryStore extends RevocationStore {
     this.compositeKeys.clear()
 
     if (this.config.debug) {
-      console.log('[WebToken] MemoryStore disconnected')
+      console.log('[sigil] MemoryStore disconnected')
     }
   }
 

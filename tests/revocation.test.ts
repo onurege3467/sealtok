@@ -1,12 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import {
-  createToken,
-  verifyToken,
-  MemoryStore,
-  SQLiteStore,
-  RevocationManager,
-  TokenRevokedError,
-} from '../src/index.js'
+import { createToken, verifyToken } from '../src/core/Token.js'
+import { MemoryStore, SQLiteStore, RevocationManager } from '../src/revocation/index.js'
+import { TokenRevokedError } from '../src/types/index.js'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { randomBytes } from 'crypto'

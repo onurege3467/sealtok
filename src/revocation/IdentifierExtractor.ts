@@ -96,7 +96,11 @@ export class IdentifierExtractor {
    * Supports dot notation, array indices, and optional chaining
    */
   static extractByPath(payload: unknown, path: string): unknown {
-    return PathExtractor.extract(payload, path)
+    // Registered claims (jti, sub, ...) win; then the user data inside the token
+    const value = PathExtractor.extract(payload, path)
+    if (value !== undefined) return value
+    const data = (payload as { data?: unknown } | null)?.data
+    return data && typeof data === 'object' ? PathExtractor.extract(data, path) : undefined
   }
 
   /**
