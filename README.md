@@ -7,7 +7,11 @@
   Encrypted or signed. Zero runtime dependencies. A modern JWT alternative.
 </p>
 
-<p align="center"><a href="https://onurege3467.github.io/webToken/">Website & live demo</a></p>
+<p align="center">
+  <a href="https://onurege3467.github.io/webToken/">Website & live demo</a> ·
+  <a href="https://github.com/onurege3467/webToken/wiki">Wiki</a> ·
+  <a href="#api-reference">API reference</a>
+</p>
 
 ---
 
@@ -18,130 +22,506 @@ npm install sigil
 ```ts
 import { sign, verify, keys } from 'sigil'
 
-const key = keys.secret(process.env.SIGIL_SECRET!)   // >= 32 chars
+const key = keys.secret(process.env.SIGIL_SECRET!)   // a string of at least 32 characters
 
 const token = await sign({ userId: 42 }, key, { expiresIn: '15m' })
 const { userId } = await verify(token, key)
 ```
 
-That's the whole API for most apps.
+For most apps, that is all you need.
+
+## Contents
+
+- [Why sigil](#why-sigil)
+- [Choosing a key type](#choosing-a-key-type)
+- [Keys](#keys)
+- [Signing](#signing)
+- [Verifying](#verifying)
+- [Inspecting](#inspecting)
+- [Errors](#errors)
+- [Revocation](#revocation)
+- [Token format](#token-format)
+- [Security model](#security-model)
+- [Performance](#performance)
+- [Recipes](#recipes)
+- [API reference](#api-reference)
+- [Migrating](#migrating)
+- [FAQ](#faq)
+- [Development](#development)
 
 ## Why sigil
 
-- **Encrypted by default.** Payloads are sealed with AES-256-GCM, not just base64-encoded. Nobody can read them without the key.
-- **No algorithm confusion.** The algorithm is fixed by the key you pass. There's no `alg` field an attacker can swap, and no `none`.
-- **Post-quantum when you need it.** One flag switches signing to ML-DSA-65 (NIST FIPS 204, NSA CNSA 2.0).
-- **Fast.** Native `node:crypto` and a compact binary format. About 95k verifications/s for encrypted tokens on one core.
-- **Small.** No runtime dependencies. Redis and SQLite drivers are optional peers.
+- **Encrypted by default.** Payloads are sealed with AES-256-GCM, not just base64-encoded. Without the key, nobody can read them.
+- **No algorithm confusion.** The key you pass decides the algorithm. There is no `alg` field for an attacker to swap, and no `none`.
+- **Post-quantum when you need it.** One argument switches signing to ML-DSA-65 (NIST FIPS 204, listed in NSA CNSA 2.0).
+- **Fast.** Native `node:crypto` and a compact binary format give about 94k verifications/s for encrypted tokens on one core.
+- **Small.** No runtime dependencies. The Redis and SQLite drivers are optional peer dependencies.
+- **Revocation built in.** Memory, Redis and SQLite stores can revoke by token, user, session or a composite key.
 
-## Signed tokens
+## Choosing a key type
 
-Use these when other services should verify tokens without being able to create them.
+|                     | `keys.secret()` | `keys.pair()` | `keys.pair('pq')` |
+|---------------------|-----------------|---------------|-------------------|
+| Algorithm           | AES-256-GCM (`v2.local`) | Ed25519 (`v1.public`) | ML-DSA-65 (`v3.public`) |
+| Who can create tokens | anyone with the key | private-key holder | private-key holder |
+| Who can verify      | anyone with the key | anyone with the public key | anyone with the public key |
+| Payload hidden      | ✅ encrypted | ❌ readable by anyone | ❌ readable by anyone |
+| Quantum-safe        | ✅ | ❌ | ✅ |
+| Token size (sample payload) | ~245 chars | ~295 chars | ~4.6 KB |
+| Verify ops/s (Node 26, 1 core) | ~94k | ~27k | ~13k |
+| Node.js             | ≥ 20 | ≥ 20 | ≥ 24.7 |
+
+How to pick:
+
+- **One service issues and checks its own tokens** (sessions, API keys, password-reset links): use `secret`.
+- **Other services must verify tokens but must not be able to create them** (microservices, a public API gateway): use `pair()`.
+- **Signatures must stay unforgeable against future quantum computers** (long-lived tokens, regulated environments): use `pair('pq')`.
+
+## Keys
+
+Keys are frozen objects whose type is fixed when they are created. A `PublicKey` cannot be passed to `sign`. A `PrivateKey` cannot be passed to `verify`. A `SecretKey` cannot verify a signed token. These mistakes are caught by the TypeScript types and checked again at runtime.
+
+### `keys.secret(from?)`
+
+```ts
+keys.secret()                                // random 32 bytes
+keys.secret(process.env.SIGIL_SECRET!)       // string of at least 32 characters, stretched with HKDF-SHA256
+keys.secret(crypto.randomBytes(32))          // raw Buffer, exactly 32 bytes
+```
+
+| Input | Result |
+|---|---|
+| none | 32 random bytes from `crypto.randomBytes` |
+| `string` of 32+ characters | `HKDF-SHA256(ikm = string, salt = empty, info = "sigil/v1/secret", 32 bytes)` |
+| `string` of fewer than 32 characters | throws `TypeError` |
+| `Buffer` of exactly 32 bytes | copied as is |
+| `Buffer` of any other length | throws `TypeError` |
+
+Deriving a key from the same string always gives the same key, so every instance that reads the same environment variable can verify every other instance's tokens.
+
+### `keys.pair(kind?)`
 
 ```ts
 const { privateKey, publicKey } = await keys.pair()        // Ed25519
-const token = await sign({ sub: 'u1' }, privateKey, { issuer: 'auth' })
-await verify(token, publicKey, { issuer: 'auth' })
+const { privateKey, publicKey } = await keys.pair('pq')    // ML-DSA-65, Node ≥ 24.7
 ```
 
-### Post-quantum
+### `keys.publicOf(privateKey)`
+
+Recomputes the public key from a private key. You only need to store the private key.
+
+### `keys.export(key)` / `keys.import(string)`
 
 ```ts
-const { privateKey, publicKey } = await keys.pair('pq')    // ML-DSA-65, Node >= 24.7
-```
-
-|                 | `secret` (AES-256-GCM) | `ed25519`  | `pq` (ML-DSA-65) |
-|-----------------|------------------------|------------|------------------|
-| Payload hidden  | ✅                     | ❌         | ❌               |
-| Quantum-safe    | ✅                     | ❌         | ✅               |
-| Token size      | ~0.1 KB                | ~0.15 KB   | ~4.5 KB          |
-| Verify ops/s    | ~95k                   | ~27k       | ~13k             |
-
-ML-DSA tokens can exceed the 4 KB cookie limit, so send them in the `Authorization` header.
-
-## Storing keys
-
-```ts
-const str = keys.export(privateKey)   // "sgl_ed_sk_…" (keep it in your secret manager)
+const str = keys.export(privateKey)   // "sgl_ed_sk_…"
 const key = keys.import(str)
-const pub = keys.publicOf(key)
 ```
 
-## Options
+| Prefix | Key | Bytes |
+|---|---|---|
+| `sgl_sk_` | secret | 32 |
+| `sgl_ed_sk_` | Ed25519 private | 32 |
+| `sgl_ed_pk_` | Ed25519 public | 32 |
+| `sgl_pq_sk_` | ML-DSA-65 private (seed) | 32 |
+| `sgl_pq_pk_` | ML-DSA-65 public | 1952 |
+
+The body after the prefix is base64url. `import` checks the prefix and the length and throws `TypeError('Unknown key format')` or `TypeError('Invalid … key length')` when they do not match. The prefix makes leaked keys easy to recognize in logs and in secret scanners.
+
+Store exported keys in a secret manager or an environment variable. Never commit them.
+
+## Signing
 
 ```ts
-sign(payload, key, {
-  expiresIn: '1h',          // default 1h · '30s' '15m' '7d' or ms
-  notBefore: '5m',          // relative to now
-  issuer, audience, subject,
-  jti: () => crypto.randomUUID(),
-  format: 'binary',         // or 'protobuf'
-})
+const token = await sign(payload, key, options?)
+```
 
-verify(token, key, {
-  issuer, audience,
-  clockTolerance: 5,        // seconds
-  maxAge: '1d',
-  complete: true,           // return { header, payload } instead of the data
-  revocationStore,          // see below
+`payload` is any JSON-serializable object. It is stored in the token as `data` and returned by `verify`. `key` is a `SecretKey` or a `PrivateKey`.
+
+| Option | Type | Default | Effect |
+|---|---|---|---|
+| `expiresIn` | `string \| number` | `'1h'` | Sets `exp`. A string with a unit (`'30s'`, `'15m'`, `'12h'`, `'7d'`, `'2w'`, `'1y'`) or a number of **milliseconds**. |
+| `notBefore` | `string \| number` | none | Sets `nbf` relative to now. The token is rejected until then. |
+| `issuer` | `string` | none | Sets `iss`. |
+| `audience` | `string \| string[]` | none | Sets `aud`. |
+| `subject` | `string` | none | Sets `sub`. |
+| `jti` | `string \| () => string` | none | Sets the token ID. **Required if you want to revoke individual tokens.** |
+| `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. Both are compact; `binary` is the default and the slightly smaller of the two. |
+
+`iat` (issued at) is always set. Time units are case-insensitive. A number is always milliseconds: `expiresIn: 60` means 60 ms, not 60 seconds.
+
+```ts
+await sign({ role: 'admin' }, key, {
+  expiresIn: '15m',
+  issuer: 'auth.example.com',
+  audience: ['api', 'admin'],
+  subject: 'user-42',
+  jti: () => crypto.randomUUID(),
 })
 ```
 
-`inspect(token)` reads a **signed** token's claims without verifying them. It's for debugging only.
+## Verifying
+
+```ts
+const data = await verify(token, key, options?)
+```
+
+`key` is a `SecretKey` or a `PublicKey`. Verification runs these steps in order and stops at the first failure:
+
+1. **Length**: reject a token longer than `maxTokenLength` before decoding anything.
+2. **Algorithm**: read the 3-byte header and reject the token if its algorithm does not match the key type.
+3. **Cryptography**: decrypt and authenticate (AES-GCM, with the header as AAD), or check the signature over header and body.
+4. **Decode** the claims. The header inside the body must match the outer header.
+5. **Claims**: `iss`, `aud`, `exp`, `nbf`, `maxAge`.
+6. **Revocation**, if a `revocationStore` is given.
+
+| Option | Type | Default | Effect |
+|---|---|---|---|
+| `issuer` | `string \| string[]` | none | `iss` must be one of these. |
+| `audience` | `string \| string[]` | none | At least one `aud` value must match. |
+| `clockTolerance` | `number` (seconds) | `0` | Grace period for `exp` and `nbf` to absorb clock skew between servers. |
+| `maxAge` | `string \| number` | none | Reject tokens whose `iat` is older than this, even if `exp` is later. |
+| `requireExpiration` | `boolean` | `true` | Reject tokens without `exp`. Tokens from `sign` always have one. |
+| `maxTokenLength` | `number` (chars) | `262144` | Reject longer tokens before decoding. |
+| `complete` | `boolean` | `false` | Return `{ header, payload, signature, raw }` instead of only the data. |
+| `revocationStore` | store | none | Check revocation after every other check passes. |
+| `skipRevocationCheck` | `boolean` | `false` | Skip the store for this call. |
+| `identifierConfig` | `IdentifierConfig` | store's config | Override how revocation identifiers are read for this call. |
+| `onRevoked` | `(token) => void` | none | Called just before `TokenRevokedError` is thrown. |
+
+```ts
+const full = await verify(token, key, { complete: true })
+full.header    // { version: 'v2', purpose: 'local', format: 'binary' }
+full.payload   // { iss, sub, aud, exp, nbf, iat, jti, data }
+```
+
+Encrypted tokens sealed with the legacy `v1.local` label are also accepted by a secret key; the encryption is identical.
+
+## Inspecting
+
+```ts
+const { header, payload } = inspect(token)
+```
+
+`inspect` reads a **signed** token's claims without checking the signature. Use it for logging, debugging, or to pick a key by `iss` before you verify. **Never base a decision on what it returns.** Anyone can create a token that `inspect` accepts.
+
+Encrypted tokens cannot be inspected; `inspect` throws `InvalidTokenError`. A malformed token also throws `InvalidTokenError` after work that grows linearly with its size.
 
 ## Errors
 
-Every error is a `SigilError` and has a `code`:
+Every error extends `SigilError`, which has a stable `code`.
 
-| Error | `code` |
-|---|---|
-| `TokenExpiredError` | `TOKEN_EXPIRED` |
-| `TokenNotBeforeError` | `TOKEN_NOT_BEFORE` |
-| `InvalidTokenError` | `INVALID_TOKEN` (bad format, wrong key, tampered) |
-| `InvalidSignatureError` | `INVALID_SIGNATURE` |
-| `AlgorithmMismatchError` | `ALGORITHM_MISMATCH` (wrong key type for this token) |
-| `TokenRevokedError` | `TOKEN_REVOKED` |
+| Class | `code` | When | Extra fields |
+|---|---|---|---|
+| `InvalidTokenError` | `INVALID_TOKEN` | Malformed token, wrong secret, tampered ciphertext, header mismatch, wrong `iss`/`aud`, missing `exp` | |
+| `InvalidSignatureError` | `INVALID_SIGNATURE` | The signature does not match the public key | |
+| `AlgorithmMismatchError` | `ALGORITHM_MISMATCH` | The token's algorithm does not belong to the key type | |
+| `TokenExpiredError` | `TOKEN_EXPIRED` | `exp` + `clockTolerance` has passed, or `maxAge` has been exceeded | `expiredAt: Date` |
+| `TokenNotBeforeError` | `TOKEN_NOT_BEFORE` | `nbf` − `clockTolerance` is still in the future | `notBefore: Date` |
+| `TokenRevokedError` | `TOKEN_REVOKED` | The revocation store reports the token as revoked | `jti`, `revokedAt`, `reason` |
+
+`keys.*`, `sign` and `verify` throw a plain `TypeError` when they are called with a key of the wrong type or with invalid input such as a short secret.
+
+```ts
+import { SigilError, TokenExpiredError } from 'sigil'
+
+try {
+  const data = await verify(token, key)
+} catch (err) {
+  if (err instanceof TokenExpiredError) return res.status(401).json({ error: 'expired', at: err.expiredAt })
+  if (err instanceof SigilError) return res.status(401).json({ error: err.code })
+  throw err   // a bug, not a bad token
+}
+```
+
+To avoid giving attackers hints, reply with one generic 401 and log `err.code` on the server.
 
 ## Revocation
 
+A token is valid until it expires. Revocation lets you reject one earlier, for example on logout, after a password change, or when a device is stolen.
+
 ```ts
-import { MemoryStore, RedisStore, SQLiteStore, RevocationManager } from 'sigil'
+import { MemoryStore, RevocationManager } from 'sigil'
 
-const store = new MemoryStore()                     // or RedisStore / SQLiteStore
-const manager = new RevocationManager({ store })
+const store = new MemoryStore()
+const revocation = new RevocationManager({ store })
 
-await manager.revokeToken(await verify(token, key, { complete: true }))
-await manager.revokeUser('u1')
-await verify(token, key, { revocationStore: store })  // throws TokenRevokedError
+// Issue tokens with a jti so they can be revoked one by one
+const token = await sign({ userId: 'u1', sessionId: 's1' }, key, { jti: () => crypto.randomUUID() })
+
+// Logout: revoke a token you have already verified
+await revocation.revokeToken(await verify(token, key, { complete: true }), 'logout')
+
+// Verification now fails
+await verify(token, key, { revocationStore: store })   // throws TokenRevokedError
 ```
 
-Revoke with a token you have verified. `revokeToken(string)` decodes the token without checking its signature, so passing an unverified token from a client lets the caller choose which jti gets revoked.
+### What can be revoked
 
-Store options:
+| Method | Revokes | Needs |
+|---|---|---|
+| `revokeToken(token, reason?)` | that one token | a `jti` claim |
+| `revokeTokenFlexible(token, identifierConfig?, reason?)` | token, user, session or composite key, whichever the token yields | any identifier |
+| `revokeUser(userId, reason?)` | every token of that user, including ones issued later | |
+| `revokeSession(sessionId, reason?)` | every token of that session | |
+
+Other methods: `isRevoked(jti)`, `isUserRevoked(userId)`, `isSessionRevoked(sessionId)`, `getRevokedTokensForUser(userId)`, `checkRevoked(decodedToken)`, `cleanup()`, `startAutoCleanup(ms?)`, `stopAutoCleanup()`, `disconnect()`, `getStore()`, `extractIdentifiers(payload, config?)`. `createRevocationManager(store, options?)` is a shortcut for the constructor.
+
+> **Revoke tokens you have verified.** Passed a string, `revokeToken` and `revokeTokenFlexible` decode the token without checking its signature. If a client can send any string to your logout endpoint, it can choose which jti, user or session is revoked. Call `verify(token, key, { complete: true })` first and pass the result.
+
+### Stores
+
+| Store | Persistence | Shared across instances | Peer dependency |
+|---|---|---|---|
+| `MemoryStore` | process memory | no | none |
+| `SQLiteStore` | a file, or `:memory:` | instances on one host | `better-sqlite3` ≥ 11 |
+| `RedisStore` | Redis, with TTLs | yes | `ioredis` ≥ 5 |
 
 ```ts
-new RedisStore({
-  client,                        // or host / port / url
-  expiryGraceSeconds: 300,       // revocations outlive exp by this much (default 300)
-  sessionRevocationTtl: 2592000, // how long revokeSession() lasts in Redis (default 30 days)
+new MemoryStore()
+
+new SQLiteStore({ database: './revocations.db' })   // or { memory: true }, or { connection: existingDb }
+
+new RedisStore({ url: 'redis://localhost:6379' })   // or { host, port, password, db }, or { client: existingIoredis }
+```
+
+Options shared by every store:
+
+| Option | Default | Effect |
+|---|---|---|
+| `expiryGraceSeconds` | `300` | A revocation is kept this long after the token's `exp`. **Set it to at least the largest `clockTolerance` you pass to `verify`**, or a revoked token is accepted again for a short time after it expires. |
+| `sessionRevocationTtl` | `2592000` (30 days) | How long `RedisStore.revokeSession` lasts. Make it at least your longest token lifetime. |
+| `autoCleanupInterval` | `60000` ms | How often expired entries are pruned. `0` turns it off. |
+| `keyPrefix` | `'webtoken:revoke:'` | Redis key prefix. |
+| `identifierConfig` | default chain | How identifiers are read from tokens (see below). |
+| `debug` | `false` | Log store operations to the console. |
+
+Call `await store.disconnect()` on shutdown so SQLite and Redis connections and cleanup timers do not keep the process alive.
+
+### Where identifiers come from
+
+When a token is verified, the store looks for identifiers in its claims. Registered claims (`sub`, `jti`) are read first, then the `data` you signed.
+
+- **User ID**: `userIdPath` if set, otherwise the first match in `sub`, `userId`, `uid`, `user_id`, `accountId`, `memberId`, `id`, `data.userId`, `data.uid`, `data.user_id`, `data.accountId`, `data.id`, `user?.id`, `account?.userId`. Override this list with `fallbackChain`.
+- **Session ID**: `sessionIdPath` if set, otherwise `sessionId`, `session_id`, `sid`, `session`, `data.sessionId`, `data.sid`.
+- **Token ID**: the `jti` claim.
+
+```ts
+new MemoryStore({
+  identifierConfig: {
+    userIdPath: 'user.id',                         // dot path into the payload
+    sessionIdPath: 'auth.session',
+    compositeKey: { fields: ['tenantId', 'userId'], separator: ':' },
+    fallbackChain: ['sub', 'data.accountId'],
+    extractIdentifiers: (payload) => ({ userId: String((payload as any).data?.uid) }),  // full control
+  },
 })
 ```
 
-`expiryGraceSeconds` must be at least the largest `clockTolerance` you pass to `verify`. Otherwise a revoked token is accepted again for a short time after it expires.
+A composite key lets you revoke a combination, for example one user inside one tenant. Field values are joined with `separator` (default `':'`), so make sure the values cannot contain it.
 
-Identifiers can come from nested paths (`identifierConfig: { userIdPath: 'user.id' }`), composite keys, and fallback chains. See [`examples/revocation.mts`](examples/revocation.mts).
+See [`examples/revocation.mts`](examples/revocation.mts) for a runnable version.
 
-## Security notes
+## Token format
 
-- Keys never travel inside tokens. The token header is authenticated (AAD for encrypted tokens, signed for public ones).
-- Tokens without `exp` are rejected, and so are oversized tokens (> 256 KB) before any decoding happens.
-- String secrets must be at least 32 characters and are stretched with HKDF-SHA256.
-- Decoders are bounded. A malformed token makes `verify` and `inspect` throw `InvalidTokenError`, and never hangs or crashes the process.
-- AES-256-GCM is considered quantum-resistant. Use `keys.pair('pq')` when signatures must be too.
+A token has two base64url parts joined by a dot:
 
-## Requirements
+```
+encrypted:  base64url(header) . base64url(iv ‖ ciphertext ‖ tag)
+signed:     base64url(header ‖ body) . base64url(signature)
+```
 
-Node.js ≥ 20 (Node ≥ 24.7 for `pq`). ESM and CommonJS.
+The 3-byte header holds the version (`01`/`02`/`03`), the purpose (`01` local, `02` public) and the format (`01` binary, `02` protobuf). Encrypted tokens use it as AES-GCM additional authenticated data. Signed tokens include it in the signed bytes. Changing any header byte makes the token invalid.
+
+The body is either a compact tag-length-value encoding (`binary`) or a small protobuf-style encoding (`protobuf`) of `iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti` and the JSON-encoded `data`. Both decoders check every length against the buffer and finish in time linear in the input.
+
+The [wiki page on the token format](https://github.com/onurege3467/webToken/wiki/Token-Format) has the byte-level layout.
+
+## Security model
+
+What sigil guarantees:
+
+- **Authenticity.** Nobody without the key can create a token that `verify` accepts or change one byte of an existing token.
+- **Confidentiality** of encrypted tokens. Nobody without the secret can read their payload.
+- **Algorithm binding.** The key type decides the algorithm. Algorithm-swap and `none` attacks do not apply.
+- **No key material in tokens.** Keys never travel inside a token.
+- **Bounded work on untrusted input.** Oversized tokens (> 256 KB by default) are rejected before decoding, and decoders never loop or recurse without bound.
+- **Strict time claims.** Tokens without `exp` are rejected by default.
+- **Key hygiene.** String secrets must be at least 32 characters and are stretched with HKDF-SHA256. Keys are frozen objects.
+
+What it does not do:
+
+- **Hide signed payloads.** Anyone holding a `v1.public` or `v3.public` token can read its claims. Use a secret key for private data.
+- **Prevent replay** inside the validity window. Keep `expiresIn` short and use revocation where it matters.
+- **Store keys safely for you.** Keep them in a secret manager, and rotate them by verifying with the old and new key during the switch.
+- **Make plain `inspect()` output trustworthy.** It is unverified.
+
+AES-256-GCM is considered quantum-resistant (Grover's algorithm only halves its effective strength). Ed25519 is not. Use `keys.pair('pq')` when signatures must be too.
+
+The project went through a full security audit in December 2026. Every finding is fixed and has a regression test in [`tests/audit-regressions.test.ts`](tests/audit-regressions.test.ts). Report vulnerabilities privately through GitHub's security advisories for this repository.
+
+## Performance
+
+`npm run benchmark` on Node 26.4, one core, with a 5-field payload:
+
+| Operation | ops/s |
+|---|---:|
+| `sign` secret (AES-256-GCM) | 88,626 |
+| `verify` secret (AES-256-GCM) | 93,982 |
+| `sign` Ed25519 | 62,035 |
+| `verify` Ed25519 | 27,231 |
+| `verify` Ed25519, protobuf format | 27,225 |
+| `inspect` | 730,633 |
+| `sign` ML-DSA-65 | 2,605 |
+| `verify` ML-DSA-65 | 13,013 |
+
+Every cryptographic primitive is native `node:crypto`. The cost of the token format itself is small compared with the cryptography.
+
+## Recipes
+
+### Express middleware
+
+```ts
+import { verify, keys, SigilError } from 'sigil'
+
+const key = keys.secret(process.env.SIGIL_SECRET!)
+
+export async function auth(req, res, next) {
+  const token = req.headers.authorization?.replace(/^Bearer /, '')
+  if (!token) return res.sendStatus(401)
+  try {
+    req.user = await verify(token, key, { audience: 'api', clockTolerance: 5 })
+    next()
+  } catch (err) {
+    if (err instanceof SigilError) return res.sendStatus(401)
+    next(err)
+  }
+}
+```
+
+### Access and refresh tokens
+
+```ts
+const access  = await sign({ uid }, key, { expiresIn: '15m', audience: 'api' })
+const refresh = await sign({ uid, sessionId }, key, { expiresIn: '30d', audience: 'refresh', jti: () => crypto.randomUUID() })
+
+// Use different audiences so neither token is accepted in place of the other
+await verify(refresh, key, { audience: 'refresh', revocationStore: store })
+```
+
+### Issuer and verifier on different services
+
+```ts
+// auth service: the only holder of the private key
+const priv = keys.import(process.env.SIGIL_PRIVATE_KEY!)
+const token = await sign({ uid }, priv, { issuer: 'auth' })
+
+// any other service: holds only the public key
+const pub = keys.import(process.env.SIGIL_PUBLIC_KEY!)
+await verify(token, pub, { issuer: 'auth' })
+```
+
+### Key rotation
+
+```ts
+import { verify, keys, InvalidTokenError } from 'sigil'
+
+const current = keys.secret(process.env.SIGIL_SECRET!)
+const previous = process.env.SIGIL_SECRET_OLD ? keys.secret(process.env.SIGIL_SECRET_OLD) : null
+
+async function verifyAny(token: string) {
+  try { return await verify(token, current) }
+  catch (err) {
+    if (!previous || !(err instanceof InvalidTokenError)) throw err
+    return verify(token, previous)
+  }
+}
+```
+
+Sign with the new key only. Remove the old key once the longest token lifetime has passed.
+
+### Cookies
+
+Encrypted and Ed25519 tokens fit easily in a cookie. Set `HttpOnly`, `Secure` and `SameSite`. ML-DSA tokens (~4.6 KB) can exceed the 4 KB cookie limit, so send them in the `Authorization` header.
+
+## API reference
+
+```ts
+// Functions
+sign<T>(payload: T, key: SecretKey | PrivateKey, options?: SignOptions): Promise<string>
+verify<T>(token: string, key: SecretKey | PublicKey, options?: VerifyOptions): Promise<T>
+verify<T>(token: string, key: SecretKey | PublicKey, options: VerifyOptions & { complete: true }): Promise<DecodedToken<T>>
+inspect<T>(token: string): DecodedToken<T>
+
+// Keys
+keys.secret(from?: string | Buffer): SecretKey
+keys.pair(kind?: 'ed25519' | 'pq'): Promise<{ privateKey: PrivateKey; publicKey: PublicKey }>
+keys.publicOf(key: PrivateKey): PublicKey
+keys.export(key: AnyKey): string
+keys.import(str: string): AnyKey
+
+// Revocation
+new MemoryStore(config?) / new SQLiteStore(config?) / new RedisStore(config?)
+new RevocationManager({ store, identifierConfig?, debug? })
+createRevocationManager(store, options?)
+
+// Errors
+SigilError, InvalidTokenError, InvalidSignatureError, AlgorithmMismatchError,
+TokenExpiredError, TokenNotBeforeError, TokenRevokedError
+
+// Types
+KeyKind, SecretKey, PrivateKey, PublicKey, SigningKey, VerifyingKey, AnyKey,
+SignOptions, VerifyOptions, DecodedToken, TokenPayload, TokenHeader,
+IdentifierConfig, CompositeKeyConfig, RevocationStore
+
+// Low-level primitives
+AES256GCM, Ed25519, MLDSA65
+VERSION   // '1.0.0'
+```
+
+The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these in full.
+
+## Migrating
+
+### From `webtoken`
+
+`webtoken` has been withdrawn from npm and `sigil` replaces it. Reissue tokens after you switch: compatibility with tokens issued by `webtoken` is not guaranteed.
+
+| `webtoken` | `sigil` |
+|---|---|
+| `createToken({ algorithm, secret, payload, expiresIn })` | `sign(payload, keys.secret(secret), { expiresIn })` |
+| `createToken({ algorithm: 'v1.public', privateKey, … })` | `sign(payload, keys.import(…), …)` |
+| `verifyToken(token, { secret })` | `verify(token, keys.secret(secret))` |
+| `verifyToken(token, { publicKey })` | `verify(token, publicKey)` |
+| `decodeToken(token)` | `inspect(token)` |
+| `WebTokenError` | `SigilError` |
+| `algorithms: [...]` option | removed; the key decides |
+
+### From JWT (`jsonwebtoken`, `jose`)
+
+| JWT | sigil |
+|---|---|
+| `jwt.sign(payload, secret, { expiresIn: '1h' })` (HS256) | `sign(payload, keys.secret(secret), { expiresIn: '1h' })`, which also encrypts |
+| `jwt.sign(payload, privateKey, { algorithm: 'EdDSA' })` | `sign(payload, privateKey)` with `keys.pair()` |
+| `jwt.verify(token, secret, { algorithms: ['HS256'] })` | `verify(token, key)`; no algorithms list needed |
+| `jwt.decode(token)` | `inspect(token)` (signed tokens only) |
+| `expiresIn: 3600` (seconds) | `expiresIn: '1h'`. **A number means milliseconds in sigil.** |
+| `TokenExpiredError`, `JsonWebTokenError` | `TokenExpiredError`, `SigilError` |
+
+Your claims move from the top level into `data`. `verify` returns `data` directly, so application code usually does not change.
+
+## FAQ
+
+**Is this a JWT library?** No. The format is not JWT and is not compatible with JWT tools. The design follows PASETO's idea of one algorithm per version, with a smaller binary encoding.
+
+**Can a frontend read the token?** An encrypted token cannot be read without the secret, so a browser cannot read it. A signed token can be read by anyone, including a browser.
+
+**Why is a number in `expiresIn` milliseconds?** For consistency with `setTimeout` and `Date`. Use strings such as `'15m'` to avoid mistakes.
+
+**Does it work in browsers, Deno or Bun?** It targets Node.js and uses `node:crypto`. Bun and Deno's Node compatibility layer may work but are not tested.
+
+**Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec. The peer dependency entry is left over and will be removed.
+
+**What about Edge runtimes?** Not supported yet, because they lack `node:crypto`.
 
 ## Development
 
@@ -149,9 +529,14 @@ Node.js ≥ 20 (Node ≥ 24.7 for `pq`). ESM and CommonJS.
 npm test             # vitest
 npx tsc --noEmit     # type check
 npm run benchmark    # ops/s on this machine
+npm run build        # dist/ (ESM + CJS)
 ```
 
 The repository has no CI, so run these before you merge.
+
+## Requirements
+
+Node.js ≥ 20 (≥ 24.7 for `keys.pair('pq')`). ESM and CommonJS are both supported.
 
 ## License
 
