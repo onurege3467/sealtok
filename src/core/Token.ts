@@ -2,7 +2,9 @@
  * Core Token class - main API for creating and verifying tokens
  */
 
+import { hkdfSync, randomUUID } from 'node:crypto'
 import type { 
+  Algorithm,
   WebTokenConfig, 
   VerifyOptions, 
   DecodedToken, 
@@ -20,60 +22,72 @@ import {
   TokenRevokedError
 } from '../types/index.js'
 import type { IdentifierConfig } from '../types/identifiers.js'
+import { ALGORITHMS } from '../types/index.js'
 import { Config } from '../config/index.js'
-import { Encoder } from '../formats/index.js'
+import { Encoder, BinaryFormat } from '../formats/index.js'
+import { RevocationManager } from '../revocation/RevocationManager.js'
 import { CryptoEngine } from '../algorithms/index.js'
 import { base64UrlEncode, base64UrlDecode, getCurrentTimestamp } from '../utils/index.js'
 import { IdentifierExtractor } from '../revocation/IdentifierExtractor.js'
 
+const DEFAULT_MAX_TOKEN_LENGTH = 256 * 1024
+const HEADER_LEN = 3
+const HKDF_INFO = Buffer.from('webtoken/v2/local-key')
+
+/** Resolve a symmetric key: 32-byte Buffer as-is, strings (>= 32 chars) via HKDF-SHA256 */
+function resolveSecret(secret: string | Buffer | undefined): Buffer {
+  if (secret === undefined) throw new InvalidTokenError('Secret key required for local tokens')
+  if (Buffer.isBuffer(secret)) {
+    if (secret.length !== 32) throw new InvalidTokenError('Secret buffer must be exactly 32 bytes')
+    return secret
+  }
+  if (secret.length < 32) throw new InvalidTokenError('Secret string must be at least 32 characters')
+  return Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), HKDF_INFO, 32))
+}
+
+function resolveKey(key: string | Buffer | undefined, kind: string): Buffer {
+  if (key === undefined) throw new InvalidTokenError(`${kind} required for public tokens`)
+  return typeof key === 'string' ? Buffer.from(key, 'base64') : key
+}
+
 export class Token {
   /**
-   * Create a new token
+   * Create a new token.
+   * local:  base64url(header) . base64url(AES-GCM(encoded, aad = header))
+   * public: base64url(header || encoded) . base64url(Ed25519(header || encoded))
    */
   static async create<TPayload = Record<string, unknown>>(
     config: WebTokenConfig<TPayload>
   ): Promise<TokenResult> {
-    // Validate and normalize config
     const validatedConfig = Config.validate(config)
-    
-    // Build payload
     const payload = Config.buildPayload(validatedConfig)
-    
-    // Build header
+    const alg = validatedConfig.algorithm
     const header: TokenHeader = {
-      version: CryptoEngine.getVersion(validatedConfig.algorithm),
-      purpose: CryptoEngine.getPurpose(validatedConfig.algorithm),
+      version: CryptoEngine.getVersion(alg),
+      purpose: CryptoEngine.getPurpose(alg),
       format: validatedConfig.format,
     }
-    
-    // Encode header and payload
-    const encoded = Encoder.encode(header, payload as TokenPayload<Record<string, unknown>>, validatedConfig.format)
-    
-    // Encrypt or sign based on algorithm
-    let token: string
-    
-    if (CryptoEngine.isLocal(validatedConfig.algorithm)) {
-      // Symmetric encryption
-      const engine = new CryptoEngine(validatedConfig.algorithm)
-      const key = await engine.generateKey()
-      const encrypted = await engine.encrypt(encoded, key)
-      
-      // Token format: base64url(key) + "." + base64url(encrypted)
-      token = `${base64UrlEncode(key)}.${base64UrlEncode(encrypted)}`
-    } else {
-      // Asymmetric signing
-      const engine = new CryptoEngine(validatedConfig.algorithm)
-      const keyPair = await engine.generateKeyPair()
-      const signature = await engine.sign(encoded, keyPair.privateKey)
-      
-      // Token format: base64url(encoded) + "." + base64url(signature)
-      token = `${base64UrlEncode(encoded)}.${base64UrlEncode(signature)}`
+    const headerBytes = BinaryFormat.encodeHeader(header)
+    const encoded = Encoder.encode(header, payload as TokenPayload, validatedConfig.format)
+    if (encoded.length > validatedConfig.performance.maxPayloadSize) {
+      throw new WebTokenError('Payload exceeds maxPayloadSize', 'PAYLOAD_TOO_LARGE')
     }
-    
+    const engine = new CryptoEngine(alg)
+
+    let token: string
+    if (CryptoEngine.isLocal(alg)) {
+      const encrypted = await engine.encrypt(encoded, resolveSecret(validatedConfig.secret), headerBytes)
+      token = `${base64UrlEncode(headerBytes)}.${base64UrlEncode(encrypted)}`
+    } else {
+      const body = Buffer.concat([headerBytes, encoded])
+      const signature = await engine.sign(body, resolveKey(validatedConfig.privateKey, 'Private key'))
+      token = `${base64UrlEncode(body)}.${base64UrlEncode(signature)}`
+    }
+
     return {
       token,
       expiresAt: new Date(payload.exp! * 1000),
-      issuedAt: new Date(payload.iat! * 1000),
+      issuedAt: new Date((payload.iat ?? Math.floor(Date.now() / 1000)) * 1000),
     }
   }
 
@@ -85,70 +99,45 @@ export class Token {
     options: VerifyOptions
   ): Promise<DecodedToken<TPayload>> {
     try {
+      if (typeof token !== 'string' || token.length > (options.maxTokenLength ?? DEFAULT_MAX_TOKEN_LENGTH)) {
+        throw new InvalidTokenError('Invalid token format')
+      }
       const parts = token.split('.')
-      
       if (parts.length !== 2) {
         throw new InvalidTokenError('Invalid token format')
       }
-      
+
       const part1 = base64UrlDecode(parts[0]!)
       const part2 = base64UrlDecode(parts[1]!)
-      
-      let header: TokenHeader
-      let payload: TokenPayload
-      
-      // Check if user provided a secret (for local tokens) or public key (for public tokens)
-      if (options.secret) {
-        // User provided a secret, treat as local token
-        const secret = typeof options.secret === 'string' 
-          ? Buffer.from(options.secret, 'utf8')
-          : options.secret
-          
-        const engine = new CryptoEngine('v1.local')
-        const decrypted = await engine.decrypt(part2, secret)
-        const decoded = Encoder.decode(decrypted, 'binary')
-        header = decoded.header
-        payload = decoded.payload
-      } else if (options.publicKey) {
-        // User provided a public key, treat as public token
-        const decoded = Encoder.decode(part1, 'binary')
-        header = decoded.header
-        payload = decoded.payload
-        
-        // Verify signature
-        const publicKey = typeof options.publicKey === 'string'
-          ? Buffer.from(options.publicKey, 'base64')
-          : options.publicKey
-        const engine = new CryptoEngine('v1.public')
-        const valid = await engine.verify(part1, part2, publicKey)
-        if (!valid) {
-          throw new InvalidSignatureError()
-        }
-      } else {
-        // Try to auto-detect: check if part1 looks like an encoded payload
-        try {
-          // Try as public token first (encoded data in part1)
-          const decoded = Encoder.decode(part1, 'binary')
-          header = decoded.header
-          payload = decoded.payload
-          
-          // Can't verify without a public key
-          throw new InvalidTokenError('Public key required to verify signed tokens')
-        } catch (error) {
-          if (error instanceof InvalidTokenError) {
-            throw error
-          }
-          // Try as local token (key in part1, encrypted in part2)
-          throw new InvalidTokenError('Secret key required to decrypt encrypted tokens')
-        }
+      if (part1.length < HEADER_LEN) throw new InvalidTokenError('Invalid token header')
+      const headerBytes = part1.subarray(0, HEADER_LEN)
+      const tokenHeader = BinaryFormat.decodeHeader(headerBytes)
+      const tokenAlgorithm = `${tokenHeader.version}.${tokenHeader.purpose}` as Algorithm
+
+      // Algorithm comes from the token header, but must be allowed by the verifier
+      const allowed = options.algorithms?.length
+        ? options.algorithms
+        : ALGORITHMS
+      if (!allowed.includes(tokenAlgorithm)) {
+        throw new AlgorithmMismatchError(allowed[0]!, tokenAlgorithm)
       }
-      
-      // Validate algorithm if specified
-      if (options.algorithms && options.algorithms.length > 0) {
-        const tokenAlgorithm = `${header.version}.${header.purpose}` as 'v1.local' | 'v1.public' | 'v2.local'
-        if (!options.algorithms.includes(tokenAlgorithm)) {
-          throw new AlgorithmMismatchError(options.algorithms[0]!, tokenAlgorithm)
-        }
+      const engine = new CryptoEngine(tokenAlgorithm)
+
+      let body: Buffer
+      if (CryptoEngine.isLocal(tokenAlgorithm)) {
+        if (part1.length !== HEADER_LEN) throw new InvalidTokenError('Invalid token header')
+        body = await engine.decrypt(part2, resolveSecret(options.secret), headerBytes)
+      } else {
+        const valid = await engine.verify(part1, part2, resolveKey(options.publicKey, 'Public key'))
+        if (!valid) throw new InvalidSignatureError()
+        body = part1.subarray(HEADER_LEN)
+      }
+
+      const decoded = Encoder.decode(body, tokenHeader.format)
+      const header = decoded.header
+      const payload = decoded.payload
+      if (header.version !== tokenHeader.version || header.purpose !== tokenHeader.purpose || header.format !== tokenHeader.format) {
+        throw new InvalidTokenError('Header mismatch')
       }
       
       // Validate issuer if specified
@@ -170,7 +159,10 @@ export class Token {
       }
       
       // Validate expiration
-      if (payload.exp) {
+      if (payload.exp === undefined && options.requireExpiration !== false) {
+        throw new InvalidTokenError('Token has no expiration')
+      }
+      if (payload.exp !== undefined) {
         const now = getCurrentTimestamp()
         const tolerance = options.clockTolerance || 0
         if (now > payload.exp + tolerance) {
@@ -179,7 +171,7 @@ export class Token {
       }
       
       // Validate not before
-      if (payload.nbf) {
+      if (payload.nbf !== undefined) {
         const now = getCurrentTimestamp()
         const tolerance = options.clockTolerance || 0
         if (now < payload.nbf - tolerance) {
@@ -209,7 +201,6 @@ export class Token {
           },
         }
 
-        const { RevocationManager } = await import('../revocation/RevocationManager.js')
         const manager = new RevocationManager({ store: options.revocationStore })
         
         // Get store config from revocation store if available
@@ -308,20 +299,14 @@ export class Token {
       if (parts.length !== 2) {
         throw new InvalidTokenError('Invalid token format')
       }
-      
+
       const part1 = base64UrlDecode(parts[0]!)
       const part2 = base64UrlDecode(parts[1]!)
-      
-      // Try to decode without decryption
-      let decoded: { header: TokenHeader; payload: TokenPayload }
-      
-      try {
-        // Try as public token
-        decoded = Encoder.decode(part1, 'binary')
-      } catch {
-        // Can't decode encrypted tokens without the key
+      const header = BinaryFormat.decodeHeader(part1.subarray(0, HEADER_LEN))
+      if (header.purpose === 'local') {
         throw new InvalidTokenError('Cannot decode encrypted tokens without the decryption key')
       }
+      const decoded = Encoder.decode(part1.subarray(HEADER_LEN), header.format)
       
       return {
         header: decoded.header,
@@ -342,7 +327,7 @@ export class Token {
    * Generate a secure token ID
    */
   static generateTokenId(): string {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 11)}`
+    return randomUUID()
   }
 }
 

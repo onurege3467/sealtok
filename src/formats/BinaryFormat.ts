@@ -30,7 +30,7 @@ export class BinaryFormat {
     const buffer = Buffer.allocUnsafe(HEADER_SIZE)
     
     // Version: 1 byte
-    buffer[HEADER_VERSION_OFFSET] = header.version === 'v1' ? 0x01 : 0x02
+    buffer[HEADER_VERSION_OFFSET] = header.version === 'v1' ? 0x01 : header.version === 'v2' ? 0x02 : 0x03
     
     // Purpose: 1 byte
     buffer[HEADER_PURPOSE_OFFSET] = header.purpose === 'local' ? 0x01 : 0x02
@@ -49,9 +49,13 @@ export class BinaryFormat {
       throw new Error('Invalid header: buffer too short')
     }
     
-    const version = buffer[HEADER_VERSION_OFFSET] === 0x01 ? 'v1' : 'v2'
-    const purpose = buffer[HEADER_PURPOSE_OFFSET] === 0x01 ? 'local' : 'public'
-    const format = buffer[HEADER_FORMAT_OFFSET] === 0x01 ? 'binary' : 'protobuf'
+    const v = buffer[HEADER_VERSION_OFFSET], p = buffer[HEADER_PURPOSE_OFFSET], f = buffer[HEADER_FORMAT_OFFSET]
+    if ((v !== 0x01 && v !== 0x02 && v !== 0x03) || (p !== 0x01 && p !== 0x02) || (f !== 0x01 && f !== 0x02)) {
+      throw new Error('Invalid header: unknown version/purpose/format')
+    }
+    const version = v === 0x01 ? 'v1' : v === 0x02 ? 'v2' : 'v3'
+    const purpose = p === 0x01 ? 'local' : 'public'
+    const format = f === 0x01 ? 'binary' : 'protobuf'
     
     return { version, purpose, format } as TokenHeader
   }

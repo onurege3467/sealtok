@@ -3,6 +3,7 @@
  */
 
 import type { WebTokenConfig, TokenPayload, Algorithm, TokenFormat, TimeValue } from '../types/index.js'
+import { ALGORITHMS } from '../types/index.js'
 import { parseTimeValue } from '../utils/index.js'
 
 export interface ValidatedConfig<TPayload = Record<string, unknown>> extends WebTokenConfig<TPayload> {
@@ -19,7 +20,7 @@ export const DEFAULT_PERFORMANCE = {
 export const DEFAULT_SECURITY = {
   requireExpiration: true,
   maxClockSkew: 60, // 60 seconds
-  allowedAlgorithms: ['v1.local', 'v1.public', 'v2.local'] as Algorithm[],
+  allowedAlgorithms: [...ALGORITHMS] as Algorithm[],
 } as const
 
 export class Config {
@@ -41,7 +42,7 @@ export class Config {
     }
     
     // Validate algorithm
-    const validAlgorithms: Algorithm[] = ['v1.local', 'v1.public', 'v2.local']
+    const validAlgorithms = ALGORITHMS
     if (!validAlgorithms.includes(config.algorithm)) {
       throw new Error(`Invalid algorithm: ${config.algorithm}. Must be one of: ${validAlgorithms.join(', ')}`)
     }
@@ -103,8 +104,8 @@ export class Config {
     
     // Set not before
     if (config.notBefore) {
-      const nbfValue = parseTimeValue(config.notBefore)
-      payload.nbf = Math.floor(nbfValue / 1000)
+      // Relative to now (JWT semantics): '5m' => active in 5 minutes
+      payload.nbf = Math.floor((Date.now() + parseTimeValue(config.notBefore)) / 1000)
     }
     
     // Set expiration

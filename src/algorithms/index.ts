@@ -4,9 +4,10 @@
 
 import { AES256GCM } from './AES256GCM.js'
 import { Ed25519, type Ed25519KeyPair } from './Ed25519.js'
+import { MLDSA65, type MLDSA65KeyPair } from './MLDSA65.js'
 import type { Algorithm, ICryptoEngine, CryptoKeyPair } from '../types/index.js'
 
-export { AES256GCM, Ed25519, type Ed25519KeyPair }
+export { AES256GCM, Ed25519, MLDSA65, type Ed25519KeyPair, type MLDSA65KeyPair }
 
 export class CryptoEngine implements ICryptoEngine {
   private algorithm: Algorithm
@@ -39,6 +40,8 @@ export class CryptoEngine implements ICryptoEngine {
     switch (this.algorithm) {
       case 'v1.public':
         return Ed25519.sign(data, privateKey)
+      case 'v3.public':
+        return MLDSA65.sign(data, privateKey)
       default:
         throw new Error(`Signing not supported for algorithm: ${this.algorithm}`)
     }
@@ -48,6 +51,8 @@ export class CryptoEngine implements ICryptoEngine {
     switch (this.algorithm) {
       case 'v1.public':
         return Ed25519.verify(data, signature, publicKey)
+      case 'v3.public':
+        return MLDSA65.verify(data, signature, publicKey)
       default:
         throw new Error(`Verification not supported for algorithm: ${this.algorithm}`)
     }
@@ -66,11 +71,9 @@ export class CryptoEngine implements ICryptoEngine {
   async generateKeyPair(): Promise<CryptoKeyPair> {
     switch (this.algorithm) {
       case 'v1.public':
-        const keyPair = await Ed25519.generateKeyPair()
-        return {
-          publicKey: keyPair.publicKey,
-          privateKey: keyPair.privateKey,
-        }
+        return Ed25519.generateKeyPair()
+      case 'v3.public':
+        return MLDSA65.generateKeyPair()
       default:
         throw new Error(`Key pair generation not supported for algorithm: ${this.algorithm}`)
     }
@@ -81,11 +84,11 @@ export class CryptoEngine implements ICryptoEngine {
   }
 
   static isPublic(algorithm: Algorithm): boolean {
-    return algorithm === 'v1.public'
+    return algorithm === 'v1.public' || algorithm === 'v3.public'
   }
 
-  static getVersion(algorithm: Algorithm): 'v1' | 'v2' {
-    return algorithm.split('.')[0] as 'v1' | 'v2'
+  static getVersion(algorithm: Algorithm): 'v1' | 'v2' | 'v3' {
+    return algorithm.split('.')[0] as 'v1' | 'v2' | 'v3'
   }
 
   static getPurpose(algorithm: Algorithm): 'local' | 'public' {

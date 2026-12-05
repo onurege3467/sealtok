@@ -3,12 +3,13 @@
  * Provides type-safe token operations with full TypeScript support
  */
 
-export type Algorithm = 'v1.local' | 'v1.public' | 'v2.local'
+export type Algorithm = 'v1.local' | 'v1.public' | 'v2.local' | 'v3.public'
+export const ALGORITHMS: readonly Algorithm[] = ['v1.local', 'v1.public', 'v2.local', 'v3.public']
 export type TokenFormat = 'binary' | 'protobuf'
 export type TimeValue = number | string
 
 export interface TokenHeader {
-  version: 'v1' | 'v2'
+  version: 'v1' | 'v2' | 'v3'
   purpose: 'local' | 'public'
   format: TokenFormat
 }
@@ -35,6 +36,10 @@ export interface WebTokenConfig<TPayload = Record<string, unknown>> {
   subject?: string
   tokenId?: string | (() => string)
   payload: TPayload
+  /** v1.local / v2.local: 32-byte Buffer or a string of >= 32 chars (HKDF-SHA256 derived) */
+  secret?: string | Buffer
+  /** v1.public: raw 32-byte Ed25519 key; v3.public: 32-byte ML-DSA-65 seed (Buffer or base64 string) */
+  privateKey?: string | Buffer
   performance?: {
     useBufferPool?: boolean
     maxPayloadSize?: number
@@ -55,6 +60,10 @@ export interface VerifyOptions {
   audience?: string | string[]
   clockTolerance?: number
   maxAge?: TimeValue
+  /** Reject tokens without `exp` (default: true) */
+  requireExpiration?: boolean
+  /** Reject tokens longer than this many characters before decoding (default: 262144) */
+  maxTokenLength?: number
   
   // Revocation options
   revocationStore?: import('../revocation/types.js').RevocationStore

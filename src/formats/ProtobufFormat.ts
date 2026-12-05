@@ -103,7 +103,7 @@ export class ProtobufFormat {
     const chunks: Buffer[] = []
     
     // Version: enum -> varint
-    const versionValue = header.version === 'v1' ? 1 : 2
+    const versionValue = header.version === 'v1' ? 1 : header.version === 'v2' ? 2 : 3
     chunks.push(this.encodeUint32Field(FIELD_VERSION, versionValue))
     
     // Purpose: enum -> varint
@@ -135,7 +135,7 @@ export class ProtobufFormat {
         case FIELD_VERSION:
           if (wireType === WIRE_TYPE_VARINT) {
             const { value, bytesRead } = this.decodeVarint(buffer, offset)
-            header.version = value === 1 ? 'v1' : 'v2'
+            header.version = value === 1 ? 'v1' : value === 2 ? 'v2' : 'v3'
             offset += bytesRead
           }
           break

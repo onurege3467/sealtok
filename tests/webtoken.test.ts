@@ -8,9 +8,12 @@ import {
   InvalidTokenError,
   AES256GCM,
   Ed25519,
+  MLDSA65,
   BinaryFormat,
   ProtobufFormat,
 } from '../src/index.js'
+import { randomBytes } from 'node:crypto'
+const SECRET = randomBytes(32)
 
 describe('WebToken', () => {
   describe('Token Creation and Verification', () => {
@@ -20,6 +23,7 @@ describe('WebToken', () => {
       const { token, expiresAt, issuedAt } = await createToken({
         format: 'binary',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload,
         expiresIn: '1h',
         issuer: 'test-app',
@@ -29,31 +33,29 @@ describe('WebToken', () => {
       expect(token).toContain('.')
       expect(expiresAt).toBeInstanceOf(Date)
       expect(issuedAt).toBeInstanceOf(Date)
-      
-      // Token should be decryptable
-      const engine = new AES256GCM()
-      const parts = token.split('.')
-      const key = Buffer.from(parts[0]!, 'base64url')
-      const encrypted = Buffer.from(parts[1]!, 'base64url')
-      
-      const decrypted = await AES256GCM.decrypt(encrypted, key)
-      expect(decrypted).toBeDefined()
+
+      const decoded = await verifyToken<typeof payload>(token, { secret: SECRET, issuer: 'test-app' })
+      expect(decoded.payload.data).toEqual(payload)
     })
 
     it('should create and verify a v1.public token', async () => {
       const payload = { userId: '456', permissions: ['read', 'write'] }
-      
+      const kp = await Ed25519.generateKeyPair()
+
       const { token } = await createToken({
         format: 'binary',
         algorithm: 'v1.public',
+        privateKey: kp.privateKey,
         payload,
         expiresIn: '24h',
         issuer: 'auth-service',
         audience: 'api-gateway',
       })
-      
-      expect(token).toBeDefined()
-      expect(token).toContain('.')
+
+      const decoded = await verifyToken<typeof payload>(token, { publicKey: kp.publicKey, audience: 'api-gateway' })
+      expect(decoded.payload.data).toEqual(payload)
+      expect(decodeToken(token).payload.iss).toBe('auth-service')
+      expect(Ed25519.getPublicKeyFromPrivate(kp.privateKey)).toEqual(kp.publicKey)
     })
 
     it('should create token with protobuf format', async () => {
@@ -62,6 +64,7 @@ describe('WebToken', () => {
       const { token } = await createToken({
         format: 'protobuf',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload,
         expiresIn: '30m',
       })
@@ -75,12 +78,12 @@ describe('WebToken', () => {
       const { token } = await createToken({
         format: 'binary',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload: { test: true },
         expiresIn: -1000, // Already expired
       })
       
-      // The token is created but trying to verify it should fail
-      // Note: This test might need adjustment based on actual implementation
+      await expect(verifyToken(token, { secret: SECRET })).rejects.toThrow(TokenExpiredError)
     })
   })
 
@@ -234,6 +237,7 @@ describe('WebToken', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { test: expiresIn },
           expiresIn,
         })
@@ -246,6 +250,7 @@ describe('WebToken', () => {
       const { token } = await createToken({
         format: 'binary',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload: { userId: '123' },
         expiresIn: '1h',
         issuer: 'test-issuer',
@@ -257,6 +262,93 @@ describe('WebToken', () => {
       })
       
       expect(token).toBeDefined()
+    })
+  })
+
+  describe('Security', () => {
+    const base = { format: 'binary' as const, payload: { role: 'user' }, expiresIn: '1h' }
+
+    it('does not embed the encryption key or plaintext in local tokens', async () => {
+      const { token } = await createToken({ ...base, algorithm: 'v1.local', secret: SECRET })
+      expect(Buffer.from(token.split('.')[0]!, 'base64url').length).toBe(3)
+      expect(token).not.toContain(SECRET.toString('base64url'))
+      await expect(verifyToken(token, { secret: randomBytes(32) })).rejects.toThrow(InvalidTokenError)
+      expect(() => decodeToken(token)).toThrow(InvalidTokenError)
+    })
+
+    it('rejects tampered local header (AAD-bound)', async () => {
+      const { token } = await createToken({ ...base, algorithm: 'v1.local', secret: SECRET })
+      const forged = Buffer.from([1, 1, 2]).toString('base64url') + '.' + token.split('.')[1]
+      await expect(verifyToken(forged, { secret: SECRET })).rejects.toThrow()
+    })
+
+    it('rejects forged public token payloads and wrong keys', async () => {
+      const kp = await Ed25519.generateKeyPair()
+      const other = await Ed25519.generateKeyPair()
+      const { token } = await createToken({ ...base, algorithm: 'v1.public', privateKey: kp.privateKey })
+      await expect(verifyToken(token, { publicKey: other.publicKey })).rejects.toThrow()
+      const body = Buffer.from(token.split('.')[0]!, 'base64url')
+      body[body.length - 3] ^= 1
+      await expect(verifyToken(body.toString('base64url') + '.' + token.split('.')[1], { publicKey: kp.publicKey })).rejects.toThrow()
+    })
+
+    it('enforces algorithm allow-list', async () => {
+      const { token } = await createToken({ ...base, algorithm: 'v1.local', secret: SECRET })
+      await expect(verifyToken(token, { secret: SECRET, algorithms: ['v1.public'] })).rejects.toThrow()
+    })
+
+    it('rejects weak secrets and missing keys', async () => {
+      await expect(createToken({ ...base, algorithm: 'v1.local', secret: 'short' })).rejects.toThrow()
+      await expect(createToken({ ...base, algorithm: 'v1.local' })).rejects.toThrow()
+      await expect(createToken({ ...base, algorithm: 'v1.public' })).rejects.toThrow()
+      const s = 'x'.repeat(32)
+      const { token } = await createToken({ ...base, algorithm: 'v1.local', secret: s })
+      expect((await verifyToken(token, { secret: s })).payload.data).toEqual({ role: 'user' })
+    })
+
+    it('rejects oversized tokens before decoding', async () => {
+      await expect(verifyToken('a'.repeat(300_000) + '.b', { secret: SECRET })).rejects.toThrow(InvalidTokenError)
+    })
+
+    it('verifies protobuf tokens using the header format', async () => {
+      const { token } = await createToken({ ...base, format: 'protobuf', algorithm: 'v2.local', secret: SECRET })
+      expect((await verifyToken(token, { secret: SECRET })).payload.data).toEqual({ role: 'user' })
+    })
+  })
+
+  describe('Post-quantum v3.public (ML-DSA-65)', () => {
+    const base = { format: 'binary' as const, payload: { role: 'admin' }, expiresIn: '1h' }
+
+    it('generates FIPS 204 sized keys and derives the public key', async () => {
+      const kp = await MLDSA65.generateKeyPair()
+      expect(kp.privateKey.length).toBe(32)
+      expect(kp.publicKey.length).toBe(1952)
+      expect(MLDSA65.getPublicKeyFromPrivate(kp.privateKey)).toEqual(kp.publicKey)
+    })
+
+    it('creates and verifies tokens (binary + protobuf)', async () => {
+      const kp = await MLDSA65.generateKeyPair()
+      for (const format of ['binary', 'protobuf'] as const) {
+        const { token } = await createToken({ ...base, format, algorithm: 'v3.public', privateKey: kp.privateKey, issuer: 'pq' })
+        const d = await verifyToken(token, { publicKey: kp.publicKey, issuer: 'pq', algorithms: ['v3.public'] })
+        expect(d.header.version).toBe('v3')
+        expect(d.payload.data).toEqual({ role: 'admin' })
+        expect(decodeToken(token).payload.iss).toBe('pq')
+      }
+    })
+
+    it('rejects wrong key, tampering and algorithm downgrade', async () => {
+      const kp = await MLDSA65.generateKeyPair()
+      const other = await MLDSA65.generateKeyPair()
+      const { token } = await createToken({ ...base, algorithm: 'v3.public', privateKey: kp.privateKey })
+      await expect(verifyToken(token, { publicKey: other.publicKey })).rejects.toThrow()
+      const [p1, p2] = token.split('.')
+      const body = Buffer.from(p1!, 'base64url'); body[body.length - 3] ^= 1
+      await expect(verifyToken(body.toString('base64url') + '.' + p2, { publicKey: kp.publicKey })).rejects.toThrow()
+      // Ed25519 token must not pass a PQ-only verifier
+      const ed = await Ed25519.generateKeyPair()
+      const { token: edToken } = await createToken({ ...base, algorithm: 'v1.public', privateKey: ed.privateKey })
+      await expect(verifyToken(edToken, { publicKey: ed.publicKey, algorithms: ['v3.public'] })).rejects.toThrow()
     })
   })
 })
