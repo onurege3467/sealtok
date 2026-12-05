@@ -30,7 +30,7 @@ export class RevocationManager {
     }
 
     if (this.config.debug) {
-      console.log('[sigil] RevocationManager initialized')
+      console.log('[sealtok] RevocationManager initialized')
     }
   }
 
@@ -64,7 +64,7 @@ export class RevocationManager {
     await this.store.revoke(identifier)
 
     if (this.config.debug) {
-      console.log(`[sigil] Token revoked: ${identifier.jti}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sealtok] Token revoked: ${identifier.jti}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -88,7 +88,7 @@ export class RevocationManager {
     await this.store.revoke(identifier)
 
     if (this.config.debug) {
-      console.log(`[sigil] Token revoked by JTI: ${jti}`)
+      console.log(`[sealtok] Token revoked by JTI: ${jti}`)
     }
   }
 
@@ -111,7 +111,7 @@ export class RevocationManager {
     await this.store.revoke(identifier)
 
     if (this.config.debug) {
-      console.log(`[sigil] Token revoked by composite key: ${compositeKey}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sealtok] Token revoked by composite key: ${compositeKey}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -188,7 +188,7 @@ export class RevocationManager {
     await this.store.revokeAllForUser(userId, reason)
 
     if (this.config.debug) {
-      console.log(`[sigil] All tokens revoked for user: ${userId}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sealtok] All tokens revoked for user: ${userId}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -199,7 +199,7 @@ export class RevocationManager {
     await this.store.revokeSession(sessionId, reason)
 
     if (this.config.debug) {
-      console.log(`[sigil] Session revoked: ${sessionId}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sealtok] Session revoked: ${sessionId}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -220,7 +220,7 @@ export class RevocationManager {
       const isRevoked = await this.store.isRevoked(identifiers.jti)
       if (isRevoked) {
         if (this.config.debug) {
-          console.log(`[sigil] Token revoked (jti): ${identifiers.jti}`)
+          console.log(`[sealtok] Token revoked (jti): ${identifiers.jti}`)
         }
         return true
       }
@@ -232,7 +232,7 @@ export class RevocationManager {
       const isRevoked = await this.store.isRevoked(identifiers.compositeKey)
       if (isRevoked) {
         if (this.config.debug) {
-          console.log(`[sigil] Token revoked (composite key): ${identifiers.compositeKey}`)
+          console.log(`[sealtok] Token revoked (composite key): ${identifiers.compositeKey}`)
         }
         return true
       }
@@ -241,7 +241,7 @@ export class RevocationManager {
         const isCompositeRevoked = await (this.store as any).isCompositeKeyRevoked(identifiers.compositeKey)
         if (isCompositeRevoked) {
           if (this.config.debug) {
-            console.log(`[sigil] Token revoked (composite key): ${identifiers.compositeKey}`)
+            console.log(`[sealtok] Token revoked (composite key): ${identifiers.compositeKey}`)
           }
           return true
         }
@@ -253,7 +253,7 @@ export class RevocationManager {
       const isUserRevoked = await this.isUserRevoked(identifiers.userId)
       if (isUserRevoked) {
         if (this.config.debug) {
-          console.log(`[sigil] User revoked: ${identifiers.userId}`)
+          console.log(`[sealtok] User revoked: ${identifiers.userId}`)
         }
         return true
       }
@@ -264,7 +264,7 @@ export class RevocationManager {
       const isSessionRevoked = await this.store.isSessionRevoked(identifiers.sessionId)
       if (isSessionRevoked) {
         if (this.config.debug) {
-          console.log(`[sigil] Session revoked: ${identifiers.sessionId}`)
+          console.log(`[sealtok] Session revoked: ${identifiers.sessionId}`)
         }
         return true
       }
@@ -329,7 +329,7 @@ export class RevocationManager {
     await this.store.disconnect()
 
     if (this.config.debug) {
-      console.log('[sigil] RevocationManager disconnected')
+      console.log('[sealtok] RevocationManager disconnected')
     }
   }
 

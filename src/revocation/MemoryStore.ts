@@ -65,7 +65,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked token: ${identifier.jti}`)
+      console.log(`[sealtok] Revoked token: ${identifier.jti}`)
     }
   }
 
@@ -136,7 +136,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked all tokens for user: ${userId}`)
+      console.log(`[sealtok] Revoked all tokens for user: ${userId}`)
     }
   }
 
@@ -155,7 +155,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked session: ${sessionId}`)
+      console.log(`[sealtok] Revoked session: ${sessionId}`)
     }
   }
 
@@ -190,7 +190,7 @@ export class MemoryStore extends RevocationStore {
     this.compositeKeys.set(key, entry)
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked composite key: ${key}`)
+      console.log(`[sealtok] Revoked composite key: ${key}`)
     }
   }
 
@@ -248,7 +248,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug && cleaned > 0) {
-      console.log(`[sigil] MemoryStore cleaned ${cleaned} expired entries`)
+      console.log(`[sealtok] MemoryStore cleaned ${cleaned} expired entries`)
     }
 
     return cleaned
@@ -266,7 +266,7 @@ export class MemoryStore extends RevocationStore {
     this.compositeKeys.clear()
 
     if (this.config.debug) {
-      console.log('[sigil] MemoryStore disconnected')
+      console.log('[sealtok] MemoryStore disconnected')
     }
   }
 

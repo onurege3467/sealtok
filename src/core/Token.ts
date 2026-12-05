@@ -13,7 +13,7 @@ import type {
   TokenPayload
 } from '../types/index.js'
 import { 
-  SigilError,
+  SealtokError,
   TokenExpiredError,
   TokenNotBeforeError,
   InvalidTokenError,
@@ -70,7 +70,7 @@ export class Token {
     const headerBytes = BinaryFormat.encodeHeader(header)
     const encoded = Encoder.encode(header, payload as TokenPayload, validatedConfig.format)
     if (encoded.length > validatedConfig.performance.maxPayloadSize) {
-      throw new SigilError('Payload exceeds maxPayloadSize', 'PAYLOAD_TOO_LARGE')
+      throw new SealtokError('Payload exceeds maxPayloadSize', 'PAYLOAD_TOO_LARGE')
     }
     const engine = new CryptoEngine(alg)
 
@@ -251,7 +251,7 @@ export class Token {
         },
       }
     } catch (error) {
-      if (error instanceof SigilError) {
+      if (error instanceof SealtokError) {
         throw error
       }
       throw new InvalidTokenError(`Token verification failed: ${(error as Error).message}`)

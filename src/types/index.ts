@@ -1,5 +1,5 @@
 /**
- * Core types and interfaces for sigil
+ * Core types and interfaces for sealtok
  * Provides type-safe token operations with full TypeScript support
  */
 
@@ -111,49 +111,49 @@ export interface IEncoder {
   getEncodedSize(payload: TokenPayload): number
 }
 
-export class SigilError extends Error {
+export class SealtokError extends Error {
   constructor(message: string, public code: string) {
     super(message)
-    this.name = 'SigilError'
+    this.name = 'SealtokError'
   }
 }
 
-export class TokenExpiredError extends SigilError {
+export class TokenExpiredError extends SealtokError {
   constructor(public expiredAt: Date) {
     super('Token has expired', 'TOKEN_EXPIRED')
     this.name = 'TokenExpiredError'
   }
 }
 
-export class TokenNotBeforeError extends SigilError {
+export class TokenNotBeforeError extends SealtokError {
   constructor(public notBefore: Date) {
     super('Token not active yet', 'TOKEN_NOT_BEFORE')
     this.name = 'TokenNotBeforeError'
   }
 }
 
-export class InvalidTokenError extends SigilError {
+export class InvalidTokenError extends SealtokError {
   constructor(message: string) {
     super(message, 'INVALID_TOKEN')
     this.name = 'InvalidTokenError'
   }
 }
 
-export class InvalidSignatureError extends SigilError {
+export class InvalidSignatureError extends SealtokError {
   constructor() {
     super('Invalid token signature', 'INVALID_SIGNATURE')
     this.name = 'InvalidSignatureError'
   }
 }
 
-export class AlgorithmMismatchError extends SigilError {
+export class AlgorithmMismatchError extends SealtokError {
   constructor(expected: Algorithm, received: Algorithm) {
     super(`Algorithm mismatch: expected ${expected}, received ${received}`, 'ALGORITHM_MISMATCH')
     this.name = 'AlgorithmMismatchError'
   }
 }
 
-export class TokenRevokedError extends SigilError {
+export class TokenRevokedError extends SealtokError {
   constructor(
     public jti: string,
     public revokedAt: Date,

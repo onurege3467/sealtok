@@ -2,7 +2,7 @@
 import { sign, verify, inspect, keys, TokenExpiredError } from '../src/index.js'
 
 // 1. Encrypted token (payload hidden)
-const secret = keys.secret(process.env.SIGIL_SECRET ?? 'dev-only-secret-change-me-0123456789')
+const secret = keys.secret(process.env.SEALTOK_SECRET ?? 'dev-only-secret-change-me-0123456789')
 const token = await sign({ userId: 42, role: 'admin' }, secret, { expiresIn: '15m' })
 console.log('encrypted:', token.length, 'chars ->', await verify(token, secret))
 

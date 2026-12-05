@@ -83,7 +83,7 @@ export class RedisStore extends RevocationStore {
   }
 
   private getKey(type: string, id: string): string {
-    const prefix = this.config.keyPrefix || 'webtoken:revoke:'
+    const prefix = this.config.keyPrefix || 'sealtok:revoke:'
     return `${prefix}${type}:${id}`
   }
 
@@ -135,7 +135,7 @@ export class RedisStore extends RevocationStore {
     await pipeline.exec()
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked token in Redis: ${identifier.jti} (TTL: ${ttl}s)`)
+      console.log(`[sealtok] Revoked token in Redis: ${identifier.jti} (TTL: ${ttl}s)`)
     }
   }
 
@@ -196,7 +196,7 @@ export class RedisStore extends RevocationStore {
     await this.client!.sadd(userKey, userId)
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked ${jtis.length} tokens for user: ${userId}`)
+      console.log(`[sealtok] Revoked ${jtis.length} tokens for user: ${userId}`)
     }
   }
 
@@ -219,7 +219,7 @@ export class RedisStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked session in Redis: ${sessionId}`)
+      console.log(`[sealtok] Revoked session in Redis: ${sessionId}`)
     }
   }
 
@@ -265,7 +265,7 @@ export class RedisStore extends RevocationStore {
     await pipeline.exec()
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked composite key in Redis: ${key} (TTL: ${ttl}s)`)
+      console.log(`[sealtok] Revoked composite key in Redis: ${key} (TTL: ${ttl}s)`)
     }
   }
 
@@ -303,7 +303,7 @@ export class RedisStore extends RevocationStore {
     } while (cursor !== '0')
 
     if (this.config.debug && cleaned > 0) {
-      console.log(`[sigil] RedisStore cleaned ${cleaned} orphaned references`)
+      console.log(`[sealtok] RedisStore cleaned ${cleaned} orphaned references`)
     }
 
     return cleaned
@@ -317,11 +317,11 @@ export class RedisStore extends RevocationStore {
         await this.client.quit()
 
         if (this.config.debug) {
-          console.log('[sigil] RedisStore disconnected')
+          console.log('[sealtok] RedisStore disconnected')
         }
       } catch (error) {
         if (this.config.debug) {
-          console.error('[sigil] Redis disconnect error:', error)
+          console.error('[sealtok] Redis disconnect error:', error)
         }
       }
       this.client = null

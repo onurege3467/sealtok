@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/wordmark.svg" width="220" alt="sigil">
+  <img src="assets/wordmark.svg" width="260" alt="sealtok">
 </p>
 
 <p align="center">
@@ -19,12 +19,10 @@
 npm install sealtok
 ```
 
-The npm package is called `sealtok`; the library and its API are named sigil.
-
 ```ts
 import { sign, verify, keys } from 'sealtok'
 
-const key = keys.secret(process.env.SIGIL_SECRET!)   // a string of at least 32 characters
+const key = keys.secret(process.env.SEALTOK_SECRET!)   // a string of at least 32 characters
 
 const token = await sign({ userId: 42 }, key, { expiresIn: '15m' })
 const { userId } = await verify(token, key)
@@ -34,7 +32,7 @@ For most apps, that is all you need.
 
 ## Contents
 
-- [Why sigil](#why-sigil)
+- [Why sealtok](#why-sealtok)
 - [Choosing a key type](#choosing-a-key-type)
 - [Keys](#keys)
 - [Signing](#signing)
@@ -51,7 +49,7 @@ For most apps, that is all you need.
 - [FAQ](#faq)
 - [Development](#development)
 
-## Why sigil
+## Why sealtok
 
 - **Encrypted by default.** Payloads are sealed with AES-256-GCM, not just base64-encoded. Without the key, nobody can read them.
 - **No algorithm confusion.** The key you pass decides the algorithm. There is no `alg` field for an attacker to swap, and no `none`.
@@ -87,14 +85,14 @@ Keys are frozen objects whose type is fixed when they are created. A `PublicKey`
 
 ```ts
 keys.secret()                                // random 32 bytes
-keys.secret(process.env.SIGIL_SECRET!)       // string of at least 32 characters, stretched with HKDF-SHA256
+keys.secret(process.env.SEALTOK_SECRET!)       // string of at least 32 characters, stretched with HKDF-SHA256
 keys.secret(crypto.randomBytes(32))          // raw Buffer, exactly 32 bytes
 ```
 
 | Input | Result |
 |---|---|
 | none | 32 random bytes from `crypto.randomBytes` |
-| `string` of 32+ characters | `HKDF-SHA256(ikm = string, salt = empty, info = "sigil/v1/secret", 32 bytes)` |
+| `string` of 32+ characters | `HKDF-SHA256(ikm = string, salt = empty, info = "sealtok/v1/secret", 32 bytes)` |
 | `string` of fewer than 32 characters | throws `TypeError` |
 | `Buffer` of exactly 32 bytes | copied as is |
 | `Buffer` of any other length | throws `TypeError` |
@@ -115,17 +113,17 @@ Recomputes the public key from a private key. You only need to store the private
 ### `keys.export(key)` / `keys.import(string)`
 
 ```ts
-const str = keys.export(privateKey)   // "sgl_ed_sk_…"
+const str = keys.export(privateKey)   // "stk_ed_sk_…"
 const key = keys.import(str)
 ```
 
 | Prefix | Key | Bytes |
 |---|---|---|
-| `sgl_sk_` | secret | 32 |
-| `sgl_ed_sk_` | Ed25519 private | 32 |
-| `sgl_ed_pk_` | Ed25519 public | 32 |
-| `sgl_pq_sk_` | ML-DSA-65 private (seed) | 32 |
-| `sgl_pq_pk_` | ML-DSA-65 public | 1952 |
+| `stk_sk_` | secret | 32 |
+| `stk_ed_sk_` | Ed25519 private | 32 |
+| `stk_ed_pk_` | Ed25519 public | 32 |
+| `stk_pq_sk_` | ML-DSA-65 private (seed) | 32 |
+| `stk_pq_pk_` | ML-DSA-65 public | 1952 |
 
 The body after the prefix is base64url. `import` checks the prefix and the length and throws `TypeError('Unknown key format')` or `TypeError('Invalid … key length')` when they do not match. The prefix makes leaked keys easy to recognize in logs and in secret scanners.
 
@@ -210,7 +208,7 @@ Encrypted tokens cannot be inspected; `inspect` throws `InvalidTokenError`. A ma
 
 ## Errors
 
-Every error extends `SigilError`, which has a stable `code`.
+Every error extends `SealtokError`, which has a stable `code`.
 
 | Class | `code` | When | Extra fields |
 |---|---|---|---|
@@ -224,13 +222,13 @@ Every error extends `SigilError`, which has a stable `code`.
 `keys.*`, `sign` and `verify` throw a plain `TypeError` when they are called with a key of the wrong type or with invalid input such as a short secret.
 
 ```ts
-import { SigilError, TokenExpiredError } from 'sealtok'
+import { SealtokError, TokenExpiredError } from 'sealtok'
 
 try {
   const data = await verify(token, key)
 } catch (err) {
   if (err instanceof TokenExpiredError) return res.status(401).json({ error: 'expired', at: err.expiredAt })
-  if (err instanceof SigilError) return res.status(401).json({ error: err.code })
+  if (err instanceof SealtokError) return res.status(401).json({ error: err.code })
   throw err   // a bug, not a bad token
 }
 ```
@@ -293,7 +291,7 @@ Options shared by every store:
 | `expiryGraceSeconds` | `300` | A revocation is kept this long after the token's `exp`. **Set it to at least the largest `clockTolerance` you pass to `verify`**, or a revoked token is accepted again for a short time after it expires. |
 | `sessionRevocationTtl` | `2592000` (30 days) | How long `RedisStore.revokeSession` lasts. Make it at least your longest token lifetime. |
 | `autoCleanupInterval` | `60000` ms | How often expired entries are pruned. `0` turns it off. |
-| `keyPrefix` | `'webtoken:revoke:'` | Redis key prefix. |
+| `keyPrefix` | `'sealtok:revoke:'` | Redis key prefix. |
 | `identifierConfig` | default chain | How identifiers are read from tokens (see below). |
 | `debug` | `false` | Log store operations to the console. |
 
@@ -340,7 +338,7 @@ The [wiki page on the token format](https://github.com/onurege3467/webToken/wiki
 
 ## Security model
 
-What sigil guarantees:
+What sealtok guarantees:
 
 - **Authenticity.** Nobody without the key can create a token that `verify` accepts or change one byte of an existing token.
 - **Confidentiality** of encrypted tokens. Nobody without the secret can read their payload.
@@ -383,9 +381,9 @@ Every cryptographic primitive is native `node:crypto`. The cost of the token for
 ### Express middleware
 
 ```ts
-import { verify, keys, SigilError } from 'sealtok'
+import { verify, keys, SealtokError } from 'sealtok'
 
-const key = keys.secret(process.env.SIGIL_SECRET!)
+const key = keys.secret(process.env.SEALTOK_SECRET!)
 
 export async function auth(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer /, '')
@@ -394,7 +392,7 @@ export async function auth(req, res, next) {
     req.user = await verify(token, key, { audience: 'api', clockTolerance: 5 })
     next()
   } catch (err) {
-    if (err instanceof SigilError) return res.sendStatus(401)
+    if (err instanceof SealtokError) return res.sendStatus(401)
     next(err)
   }
 }
@@ -414,11 +412,11 @@ await verify(refresh, key, { audience: 'refresh', revocationStore: store })
 
 ```ts
 // auth service: the only holder of the private key
-const priv = keys.import(process.env.SIGIL_PRIVATE_KEY!)
+const priv = keys.import(process.env.SEALTOK_PRIVATE_KEY!)
 const token = await sign({ uid }, priv, { issuer: 'auth' })
 
 // any other service: holds only the public key
-const pub = keys.import(process.env.SIGIL_PUBLIC_KEY!)
+const pub = keys.import(process.env.SEALTOK_PUBLIC_KEY!)
 await verify(token, pub, { issuer: 'auth' })
 ```
 
@@ -427,8 +425,8 @@ await verify(token, pub, { issuer: 'auth' })
 ```ts
 import { verify, keys, InvalidTokenError } from 'sealtok'
 
-const current = keys.secret(process.env.SIGIL_SECRET!)
-const previous = process.env.SIGIL_SECRET_OLD ? keys.secret(process.env.SIGIL_SECRET_OLD) : null
+const current = keys.secret(process.env.SEALTOK_SECRET!)
+const previous = process.env.SEALTOK_SECRET_OLD ? keys.secret(process.env.SEALTOK_SECRET_OLD) : null
 
 async function verifyAny(token: string) {
   try { return await verify(token, current) }
@@ -467,7 +465,7 @@ new RevocationManager({ store, identifierConfig?, debug? })
 createRevocationManager(store, options?)
 
 // Errors
-SigilError, InvalidTokenError, InvalidSignatureError, AlgorithmMismatchError,
+SealtokError, InvalidTokenError, InvalidSignatureError, AlgorithmMismatchError,
 TokenExpiredError, TokenNotBeforeError, TokenRevokedError
 
 // Types
@@ -477,7 +475,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // Low-level primitives
 AES256GCM, Ed25519, MLDSA65
-VERSION   // '1.0.0'
+VERSION   // '1.0.1'
 ```
 
 The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these in full.
@@ -486,28 +484,28 @@ The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these
 
 ### From `webtoken`
 
-`webtoken` has been withdrawn from npm and `sigil` replaces it. Reissue tokens after you switch: compatibility with tokens issued by `webtoken` is not guaranteed.
+`webtoken` has been withdrawn from npm and `sealtok` replaces it. Reissue tokens after you switch: compatibility with tokens issued by `webtoken` is not guaranteed.
 
-| `webtoken` | `sigil` |
+| `webtoken` | `sealtok` |
 |---|---|
 | `createToken({ algorithm, secret, payload, expiresIn })` | `sign(payload, keys.secret(secret), { expiresIn })` |
 | `createToken({ algorithm: 'v1.public', privateKey, … })` | `sign(payload, keys.import(…), …)` |
 | `verifyToken(token, { secret })` | `verify(token, keys.secret(secret))` |
 | `verifyToken(token, { publicKey })` | `verify(token, publicKey)` |
 | `decodeToken(token)` | `inspect(token)` |
-| `WebTokenError` | `SigilError` |
+| `WebTokenError` | `SealtokError` |
 | `algorithms: [...]` option | removed; the key decides |
 
 ### From JWT (`jsonwebtoken`, `jose`)
 
-| JWT | sigil |
+| JWT | sealtok |
 |---|---|
 | `jwt.sign(payload, secret, { expiresIn: '1h' })` (HS256) | `sign(payload, keys.secret(secret), { expiresIn: '1h' })`, which also encrypts |
 | `jwt.sign(payload, privateKey, { algorithm: 'EdDSA' })` | `sign(payload, privateKey)` with `keys.pair()` |
 | `jwt.verify(token, secret, { algorithms: ['HS256'] })` | `verify(token, key)`; no algorithms list needed |
 | `jwt.decode(token)` | `inspect(token)` (signed tokens only) |
-| `expiresIn: 3600` (seconds) | `expiresIn: '1h'`. **A number means milliseconds in sigil.** |
-| `TokenExpiredError`, `JsonWebTokenError` | `TokenExpiredError`, `SigilError` |
+| `expiresIn: 3600` (seconds) | `expiresIn: '1h'`. **A number means milliseconds in sealtok.** |
+| `TokenExpiredError`, `JsonWebTokenError` | `TokenExpiredError`, `SealtokError` |
 
 Your claims move from the top level into `data`. `verify` returns `data` directly, so application code usually does not change.
 
