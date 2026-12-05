@@ -69,6 +69,15 @@
   ul.facts { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px 48px; }
   ul.facts b { display: block; font-size: 19px; margin-bottom: 4px; }
   ul.facts span { color: var(--ink-2); }
+  ol.history { list-style: none; padding: 0; margin: 32px 0 0; border-left: 2px solid var(--rule); }
+  ol.history li { position: relative; padding: 0 0 28px 28px; }
+  ol.history li:last-child { padding-bottom: 0; }
+  ol.history li::before { content: ''; position: absolute; left: -7px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--paper); border: 2px solid var(--seal); }
+  ol.history li.now::before { background: var(--seal); }
+  ol.history time { display: block; font-family: var(--mono); font-size: 13px; color: var(--seal); margin-bottom: 2px; }
+  ol.history b { display: block; font-size: 19px; margin-bottom: 4px; }
+  ol.history span { color: var(--ink-2); max-width: 62ch; display: block; }
+  .lede { color: var(--ink-2); max-width: 62ch; }
 
   footer { padding: 40px 0 56px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; display: flex; justify-content: space-between; }
 
@@ -86,7 +95,7 @@
 <div class="wrap">
   <header class="top">
     <a class="brand" href="#"><img src="logo.svg" alt="">sealtok</a>
-    <nav><a href="#api">API</a><a href="#compare">Algorithms</a><a href="https://github.com/onurege3467/webToken">GitHub</a></nav>
+    <nav><a href="#api">API</a><a href="#history">History</a><a href="#compare">Algorithms</a><a href="https://github.com/onurege3467/webToken">GitHub</a></nav>
   </header>
 
   <main>
@@ -153,6 +162,19 @@
         <li><b>Revoke when you need to.</b><span>Revoke by token, user, session or composite key. Works with memory, Redis or SQLite.</span></li>
         <li><b>Nothing to audit but Node.</b><span>No runtime dependencies. All crypto runs through <code>node:crypto</code>.</span></li>
       </ul>
+    </section>
+
+    <section id="history">
+      <h2>Seven years in the making.</h2>
+      <p class="lede">sealtok did not start as a public package. It began in 2019 as a closed-source token engine for commercial and private projects, was developed privately for more than six years, and was opened up later. This is how it got here.</p>
+      <ol class="history">
+        <li><time>2019</time><b>A private token engine.</b><span>Built for closed-source commercial work: AES-256-GCM encryption, Ed25519 signatures, and a compact binary format with a Protocol Buffers option, all in TypeScript.</span></li>
+        <li><time>2020–2021</time><b>Hardened in use.</b><span>A single <code>Token</code> API, benchmarks, strict TypeScript, faster buffer handling and safer concurrent token generation, as the engine matured.</span></li>
+        <li><time>2022</time><b>Revocation arrives.</b><span>Tokens could finally be revoked before they expired, first in memory, then on Redis for distributed systems and on SQLite for persistent storage.</span></li>
+        <li><time>2023–2024</time><b>Built for multi-tenant apps.</b><span>Composite keys, configurable identifier paths and fallback chains let one revocation system serve many tenants and payload shapes. Version 1.0 was prepared at the end of 2024.</span></li>
+        <li><time>2026</time><b>Open-sourced as webtoken.</b><span>After more than six years of private development, the code was published on GitHub and npm for everyone to use.</span></li>
+        <li class="now"><time>December 2026</time><b>Rebuilt as sealtok.</b><span>A security review of webtoken found serious flaws, so the old package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API. It passed a full security audit before it was published as <code>sealtok</code>.</span></li>
+      </ol>
     </section>
   </main>
 
