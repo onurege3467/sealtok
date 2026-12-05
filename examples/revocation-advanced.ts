@@ -14,6 +14,8 @@ import {
   IdentifierConfig,
   ExtractedIdentifiers,
 } from '@onurege3467/webtoken'
+import { randomBytes } from 'node:crypto'
+const SECRET = randomBytes(32) // load from env/KMS in production
 
 async function examples() {
   console.log('=== Advanced Revocation Examples ===\n')
@@ -47,6 +49,7 @@ async function examples() {
   const { token: nestedToken } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: nestedPayload,
     expiresIn: '1h',
   })
@@ -80,6 +83,7 @@ async function examples() {
   const { token: compositeToken } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: tenantPayload,
     expiresIn: '1h',
   })
@@ -123,6 +127,7 @@ async function examples() {
   const { token: token1 } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: token1Payload,
     expiresIn: '1h',
   })
@@ -149,6 +154,7 @@ async function examples() {
   const { token: token2 } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: token2WithConfig,
     expiresIn: '1h',
   })
@@ -221,6 +227,7 @@ async function examples() {
   const { token: customToken } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: customPayload,
     expiresIn: '1h',
   })
@@ -341,6 +348,7 @@ async function examples() {
   const { token: arrayToken } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: arrayPayload,
     expiresIn: '1h',
   })

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
+const SECRET = randomBytes(32)
 
 describe('Token Revocation', () => {
   describe('MemoryStore', () => {
@@ -223,14 +224,14 @@ describe('Token Revocation', () => {
       const { token } = await createToken({
         format: 'binary',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload: { userId: 'test-user' },
         expiresIn: '1h',
         tokenId: () => 'test-token-123',
       })
 
       // Decode token to get key for verification
-      const parts = token.split('.')
-      const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
       // First verify should succeed
       await verifyToken(token, {
@@ -260,13 +261,12 @@ describe('Token Revocation', () => {
       const { token } = await createToken({
         format: 'binary',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload: { userId: 'test-user' },
         expiresIn: '1h',
         tokenId: () => 'skip-test-token',
       })
-
-      const parts = token.split('.')
-      const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
       // Revoke the token
       const decoded = await verifyToken(token, {
@@ -291,13 +291,12 @@ describe('Token Revocation', () => {
       const { token } = await createToken({
         format: 'binary',
         algorithm: 'v1.local',
+        secret: SECRET,
         payload: { userId: 'test-user' },
         expiresIn: '1h',
         tokenId: () => 'callback-test-token',
       })
-
-      const parts = token.split('.')
-      const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
       // Revoke the token
       const decoded = await verifyToken(token, {

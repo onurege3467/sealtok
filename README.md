@@ -34,6 +34,8 @@ import { createToken, verifyToken } from '@onurege3467/webtoken'
 const { token, expiresAt } = await createToken({
   format: 'binary',      // 'binary' (fast) or 'protobuf' (compatible)
   algorithm: 'v1.local', // 'v1.local' (encrypted) or 'v1.public' (signed)
+  secret: process.env.TOKEN_SECRET!, // v1.local: 32-byte Buffer or >= 32-char string
+  // privateKey: ed25519PrivateKey,  // v1.public: raw 32-byte key (Ed25519.generateKeyPair())
   payload: {
     userId: '123',
     role: 'admin',
@@ -44,12 +46,14 @@ const { token, expiresAt } = await createToken({
   audience: 'api-service',
 })
 
-// Token format: base64url(key).base64url(encrypted_payload)
-// Example: aBcDeFg.aBcDeFgHiJkLmN...
+// Token format (v2):
+//   local:  base64url(header).base64url(AES-256-GCM(payload, aad=header))
+//   public: base64url(header||payload).base64url(Ed25519 signature)
+// The key is NEVER stored in the token.
 
 // Verify a token
 const decoded = await verifyToken(token, {
-  secret: 'your-secret-key',  // For v1.local
+  secret: process.env.TOKEN_SECRET!,  // For v1.local
   // OR
   // publicKey: 'your-public-key', // For v1.public
   issuer: 'my-app',
@@ -94,6 +98,33 @@ interface WebTokenConfig<TPayload> {
 }
 ```
 
+## Post-quantum signatures (`v3.public`)
+
+`v3.public` signs with **ML-DSA-65** (NIST FIPS 204, NSA CNSA 2.0), resistant to quantum attacks on
+elliptic curves. Needs Node >= 24.7 (`MLDSA65.isSupported()`); no extra dependencies.
+
+```typescript
+import { createToken, verifyToken, MLDSA65 } from '@onurege3467/webtoken'
+
+const { privateKey, publicKey } = await MLDSA65.generateKeyPair() // 32-byte seed / 1952-byte public key
+const { token } = await createToken({ format: 'binary', algorithm: 'v3.public', privateKey, payload: { userId: '1' }, expiresIn: '15m' })
+await verifyToken(token, { publicKey, algorithms: ['v3.public'] }) // pin to PQ to block downgrade
+```
+
+| | `v1.public` (Ed25519) | `v3.public` (ML-DSA-65) |
+|---|---|---|
+| Quantum-safe | ❌ | ✅ |
+| Signature / token | 64 B / ~0.3 KB | 3309 B / ~4.6 KB |
+
+`v1.local` / `v2.local` (AES-256-GCM) are already considered quantum-resistant.
+Header-only cookies may exceed 4 KB with `v3.public`; prefer the `Authorization` header.
+
+## Upgrading from 1.x (security)
+
+1.x had critical flaws: `v1.local` tokens carried their own AES key (anyone could decrypt *and forge* them)
+and `v1.public` tokens were signed with a throwaway key (unverifiable). 2.0 requires `secret` / `privateKey`
+in `createToken`; all 1.x tokens must be treated as untrusted and reissued.
+
 ## Verify Options
 
 ```typescript
@@ -105,6 +136,8 @@ interface VerifyOptions {
   audience?: string | string[]  // Expected audience(s)
   clockTolerance?: number       // Seconds of clock skew to allow
   maxAge?: number | string      // Maximum token age
+  requireExpiration?: boolean   // Reject tokens without exp (default: true)
+  maxTokenLength?: number       // Max token length (default: 262144)
 }
 ```
 

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
+const SECRET = randomBytes(32)
 
 describe('Advanced Revocation Features', () => {
   describe('PathExtractor', () => {
@@ -671,6 +672,7 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { 
             custom: { 
               user: { 
@@ -682,9 +684,7 @@ describe('Advanced Revocation Features', () => {
           expiresIn: '1h',
           tokenId: () => 'custom-path-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         // First verify should succeed
         const decoded = await verifyToken(token, {
@@ -726,6 +726,7 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { 
             userId: 'user-123',
             tenantId: 'tenant-456',
@@ -734,9 +735,7 @@ describe('Advanced Revocation Features', () => {
           expiresIn: '1h',
           tokenId: () => 'composite-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         // Revoke by composite key
         const exp = Math.floor(Date.now() / 1000) + 3600
@@ -770,6 +769,7 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { 
             userId: 'user-123',
             tenantId: 'tenant-456'
@@ -777,9 +777,7 @@ describe('Advanced Revocation Features', () => {
           expiresIn: '1h',
           tokenId: () => 'non-revoked-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         // Don't revoke this token
         const manager = new RevocationManager({
@@ -846,6 +844,7 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { 
             tokenSpecific: { user: { id: 'token-user-123' } },
             globalUser: { id: 'global-user-456' }
@@ -853,9 +852,7 @@ describe('Advanced Revocation Features', () => {
           expiresIn: '1h',
           tokenId: () => 'merge-test-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         const manager = new RevocationManager({
           store,
@@ -933,13 +930,12 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: complexPayload,
           expiresIn: '1h',
           tokenId: () => 'deep-nested-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         const decoded = await verifyToken(token, {
           secret: key,
@@ -969,13 +965,12 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: payloadWithArray,
           expiresIn: '1h',
           tokenId: () => 'array-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         const decoded = await verifyToken(token, {
           secret: key,
@@ -1016,13 +1011,12 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: complexPayload,
           expiresIn: '1h',
           tokenId: () => 'multi-id-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         const decoded = await verifyToken(token, {
           secret: key,
@@ -1064,13 +1058,12 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: mixedPayload,
           expiresIn: '1h',
           tokenId: () => 'mixed-path-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         const decoded = await verifyToken(token, {
           secret: key,
@@ -1096,6 +1089,7 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { 
             orgId: 'org-123',
             tenantId: 'tenant-456',
@@ -1104,9 +1098,7 @@ describe('Advanced Revocation Features', () => {
           expiresIn: '1h',
           tokenId: () => 'e2e-composite-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         // Revoke by composite key before token is verified
         const manager = new RevocationManager({
@@ -1139,6 +1131,7 @@ describe('Advanced Revocation Features', () => {
         const { token } = await createToken({
           format: 'binary',
           algorithm: 'v1.local',
+          secret: SECRET,
           payload: { 
             userId: 'multi-method-user',
             sessionId: 'session-xyz'
@@ -1146,9 +1139,7 @@ describe('Advanced Revocation Features', () => {
           expiresIn: '1h',
           tokenId: () => 'multi-method-token',
         })
-
-        const parts = token.split('.')
-        const key = Buffer.from(parts[0]!, 'base64url')
+        const key = SECRET
 
         const manager = new RevocationManager({ store, debug: false })
         const decoded = await verifyToken(token, {

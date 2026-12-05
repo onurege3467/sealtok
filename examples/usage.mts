@@ -3,6 +3,9 @@
  */
 
 import { createToken, verifyToken, decodeToken, AES256GCM, Ed25519 } from '@onurege3467/webtoken'
+import { randomBytes } from 'node:crypto'
+const SECRET = randomBytes(32) // load from env/KMS in production
+const KEYS = await Ed25519.generateKeyPair()
 
 async function examples() {
   console.log('=== WebToken Examples ===\n')
@@ -12,6 +15,7 @@ async function examples() {
   const { token: encryptedToken, expiresAt } = await createToken({
     format: 'binary',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: {
       userId: 'user-123',
       role: 'admin',
@@ -38,6 +42,7 @@ async function examples() {
   const { token: signedToken } = await createToken({
     format: 'binary',
     algorithm: 'v1.public',
+    privateKey: KEYS.privateKey,
     payload: {
       userId: 'user-456',
       sessionId: 'session-abc'
@@ -80,6 +85,7 @@ async function examples() {
   const { token: protoToken } = await createToken({
     format: 'protobuf',
     algorithm: 'v1.local',
+    secret: SECRET,
     payload: {
       userId: 'user-789',
       data: { nested: { value: 123 } }
@@ -98,6 +104,7 @@ async function examples() {
     const { token } = await createToken({
       format: 'binary',
       algorithm: 'v1.local',
+      secret: SECRET,
       payload: { test: expiresIn },
       expiresIn,
     })

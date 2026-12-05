@@ -18,7 +18,7 @@ interface RedisClient {
   sismember(key: string, member: string): Promise<number>
   expire(key: string, seconds: number): Promise<number>
   ttl(key: string): Promise<number>
-  keys(pattern: string): Promise<string[]>
+  scan(cursor: string, ...args: (string | number)[]): Promise<[string, string[]]>
   pipeline(): RedisPipeline
   hset(key: string, field: string, value: string): Promise<number>
   hmset(key: string, values: Record<string, string>): Promise<string>
@@ -282,8 +282,11 @@ export class RedisStore extends RevocationStore {
     await this.ensureConnected()
 
     let cleaned = 0
-    const userKeys = await this.client!.keys(this.getKey('user', '*'))
-
+    const pattern = this.getKey('user', '*')
+    let cursor = '0'
+    do {
+    const [next, userKeys] = await this.client!.scan(cursor, 'MATCH', pattern, 'COUNT', 500)
+    cursor = next
     for (const userKey of userKeys) {
       const jtis = await this.client!.smembers(userKey)
 
@@ -297,6 +300,7 @@ export class RedisStore extends RevocationStore {
         }
       }
     }
+    } while (cursor !== '0')
 
     if (this.config.debug && cleaned > 0) {
       console.log(`[WebToken] RedisStore cleaned ${cleaned} orphaned references`)

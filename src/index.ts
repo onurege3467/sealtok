@@ -74,8 +74,10 @@ export {
 export {
   AES256GCM,
   Ed25519,
+  MLDSA65,
   CryptoEngine,
   type Ed25519KeyPair,
+  type MLDSA65KeyPair,
 } from './algorithms/index.js'
 
 // Formats
