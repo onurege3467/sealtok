@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import {
   sign, verify, inspect, keys,
-  TokenExpiredError, InvalidTokenError, AlgorithmMismatchError, TokenRevokedError, SigilError,
+  TokenExpiredError, InvalidTokenError, AlgorithmMismatchError, TokenRevokedError, SealtokError,
   MemoryStore, RevocationManager, MLDSA65,
 } from '../src/index.js'
 
 const PQ = MLDSA65.isSupported()
 const PAIRS = (PQ ? ['ed25519', 'pq'] : ['ed25519']) as ('ed25519' | 'pq')[]
 
-describe('sigil public API', () => {
+describe('sealtok public API', () => {
   it('secret: sign → verify returns the payload', async () => {
     const key = keys.secret()
     const token = await sign({ userId: 1, role: 'admin' }, key)
@@ -24,9 +24,9 @@ describe('sigil public API', () => {
 
   it.each(PAIRS)('%s: sign with private, verify with public', async (kind) => {
     const { privateKey, publicKey } = await keys.pair(kind)
-    const token = await sign({ id: 'x' }, privateKey, { issuer: 'sigil', audience: 'api' })
-    expect(await verify(token, publicKey, { issuer: 'sigil', audience: 'api' })).toEqual({ id: 'x' })
-    expect(inspect(token).payload.iss).toBe('sigil')
+    const token = await sign({ id: 'x' }, privateKey, { issuer: 'sealtok', audience: 'api' })
+    expect(await verify(token, publicKey, { issuer: 'sealtok', audience: 'api' })).toEqual({ id: 'x' })
+    expect(inspect(token).payload.iss).toBe('sealtok')
     expect(keys.publicOf(privateKey).bytes).toEqual(publicKey.bytes)
   })
 
@@ -55,12 +55,12 @@ describe('sigil public API', () => {
     await expect(verify(token, privateKey)).rejects.toThrow(TypeError)
   })
 
-  it('expired tokens throw TokenExpiredError (a SigilError)', async () => {
+  it('expired tokens throw TokenExpiredError (a SealtokError)', async () => {
     const key = keys.secret()
     const token = await sign({ a: 1 }, key, { expiresIn: -10_000 })
     const err = await verify(token, key).catch((e) => e)
     expect(err).toBeInstanceOf(TokenExpiredError)
-    expect(err).toBeInstanceOf(SigilError)
+    expect(err).toBeInstanceOf(SealtokError)
   })
 
   it.skipIf(!PQ)('keys export/import round-trip', async () => {
@@ -68,7 +68,7 @@ describe('sigil public API', () => {
     const { privateKey, publicKey } = await keys.pair('pq')
     for (const k of [s, privateKey, publicKey]) {
       const str = keys.export(k)
-      expect(str.startsWith('sgl_')).toBe(true)
+      expect(str.startsWith('stk_')).toBe(true)
       expect(keys.import(str)).toEqual(k)
     }
     expect(() => keys.import('nope')).toThrow(TypeError)

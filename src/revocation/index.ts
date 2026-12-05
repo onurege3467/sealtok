@@ -1,5 +1,5 @@
 /**
- * Token revocation system for sigil
+ * Token revocation system for sealtok
  * 
  * Provides multiple storage backends:
  * - MemoryStore: In-memory storage for single-server apps

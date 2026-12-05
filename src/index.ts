@@ -1,9 +1,9 @@
 /**
- * Sigil — fast, minimal, post-quantum ready tokens for Node.js.
+ * Sealtok — fast, minimal, post-quantum ready tokens for Node.js.
  *
  * @example
  * import { sign, verify, keys } from 'sealtok'
- * const key = keys.secret(process.env.SIGIL_SECRET!)
+ * const key = keys.secret(process.env.SEALTOK_SECRET!)
  * const token = await sign({ userId: 1 }, key, { expiresIn: '1h' })
  * const { userId } = await verify(token, key)
  */
@@ -21,11 +21,11 @@ export {
   type VerifyingKey,
   type AnyKey,
   type SignOptions,
-  type SigilVerifyOptions as VerifyOptions,
-} from './sigil.js'
+  type SealtokVerifyOptions as VerifyOptions,
+} from './sealtok.js'
 
 export {
-  SigilError,
+  SealtokError,
   TokenExpiredError,
   TokenNotBeforeError,
   InvalidTokenError,
@@ -52,4 +52,4 @@ export {
 // Low-level primitives (advanced use)
 export { AES256GCM, Ed25519, MLDSA65 } from './algorithms/index.js'
 
-export const VERSION = '1.0.0'
+export const VERSION = '1.0.1'

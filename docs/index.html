@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>sigil — fast, minimal, post-quantum ready tokens</title>
+<title>sealtok — fast, minimal, post-quantum ready tokens</title>
 <meta name="description" content="Encrypted or signed tokens for Node.js. AES-256-GCM, Ed25519 and ML-DSA-65. No runtime dependencies.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -85,7 +85,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="#"><img src="logo.svg" alt="">sigil</a>
+    <a class="brand" href="#"><img src="logo.svg" alt="">sealtok</a>
     <nav><a href="#api">API</a><a href="#compare">Algorithms</a><a href="https://github.com/onurege3467/webToken">GitHub</a></nav>
   </header>
 
@@ -97,7 +97,7 @@
         <div class="install"><span>npm install sealtok</span><button type="button" id="copy">Copy</button></div>
       </div>
 
-      <div class="sealer" aria-label="Try sigil in your browser">
+      <div class="sealer" aria-label="Try sealtok in your browser">
         <div class="modes" role="group" aria-label="Key type">
           <button type="button" data-mode="secret" aria-pressed="true">Encrypted</button>
           <button type="button" data-mode="ed25519" aria-pressed="false">Signed</button>
@@ -122,7 +122,7 @@
         </div>
 <pre class="code"><span class="k">import</span> { sign, verify, keys } <span class="k">from</span> <span class="s">'sealtok'</span>
 
-<span class="k">const</span> key = keys.secret(process.env.SIGIL_SECRET)
+<span class="k">const</span> key = keys.secret(process.env.SEALTOK_SECRET)
 
 <span class="k">const</span> token = <span class="k">await</span> sign({ userId: <span class="s">42</span> }, key, { expiresIn: <span class="s">'15m'</span> })
 <span class="k">const</span> { userId } = <span class="k">await</span> verify(token, key)
@@ -160,7 +160,7 @@
 </div>
 
 <script type="module">
-  // Demo only: real AES-256-GCM / Ed25519 via WebCrypto with the sigil token layout.
+  // Demo only: real AES-256-GCM / Ed25519 via WebCrypto with the sealtok token layout.
   // ML-DSA-65 is not in browsers yet, so that mode shows a signature of the real size.
   const $ = (id) => document.getElementById(id)
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')

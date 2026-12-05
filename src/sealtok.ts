@@ -1,5 +1,5 @@
 /**
- * Sigil — minimal API.
+ * Sealtok — minimal API.
  *
  *   const key = keys.secret()
  *   const token = await sign({ userId: 1 }, key, { expiresIn: '1h' })
@@ -34,11 +34,11 @@ export interface SignOptions {
   format?: TokenFormat
 }
 
-export type SigilVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & { complete?: boolean }
+export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & { complete?: boolean }
 
-const HKDF_INFO = Buffer.from('sigil/v1/secret')
+const HKDF_INFO = Buffer.from('sealtok/v1/secret')
 const ALG: Record<KeyKind, Algorithm> = { secret: 'v2.local', ed25519: 'v1.public', pq: 'v3.public' }
-const PREFIX = { secret: 'sgl_sk_', 'private.ed25519': 'sgl_ed_sk_', 'public.ed25519': 'sgl_ed_pk_', 'private.pq': 'sgl_pq_sk_', 'public.pq': 'sgl_pq_pk_' } as const
+const PREFIX = { secret: 'stk_sk_', 'private.ed25519': 'stk_ed_sk_', 'public.ed25519': 'stk_ed_pk_', 'private.pq': 'stk_pq_sk_', 'public.pq': 'stk_pq_pk_' } as const
 
 const freeze = <T extends object>(k: T): T => Object.freeze(k)
 const kindOf = (k: AnyKey): KeyKind => (k.type === 'secret' ? 'secret' : k.kind)
@@ -114,9 +114,9 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
 }
 
 /** Verify a token and return its payload (or the full decoded token with `complete: true`). */
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options?: SigilVerifyOptions & { complete?: false }): Promise<T>
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SigilVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SigilVerifyOptions = {}): Promise<T | DecodedToken<T>> {
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
   if (!key || (key.type !== 'secret' && key.type !== 'public')) throw new TypeError('verify() needs a secret or public key')
   const { complete, ...rest } = options
   const kind = kindOf(key)

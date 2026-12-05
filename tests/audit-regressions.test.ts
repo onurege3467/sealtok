@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { sign, verify, inspect, keys } from '../src/sigil.js'
+import { sign, verify, inspect, keys } from '../src/sealtok.js'
 import { MemoryStore, SQLiteStore, RedisStore, RevocationManager } from '../src/revocation/index.js'
 import { TokenRevokedError } from '../src/types/index.js'
 

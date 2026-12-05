@@ -83,7 +83,7 @@ export abstract class RevocationStore {
   constructor(config: RevocationStoreConfig = {}) {
     this.config = {
       autoCleanupInterval: 60000, // 60 seconds default
-      keyPrefix: 'webtoken:revoke:',
+      keyPrefix: 'sealtok:revoke:',
       debug: false,
       expiryGraceSeconds: 300,
       sessionRevocationTtl: 30 * 86400,
@@ -163,17 +163,17 @@ export abstract class RevocationStore {
       try {
         const cleaned = await this.cleanup()
         if (this.config.debug && cleaned > 0) {
-          console.log(`[sigil] Cleanup removed ${cleaned} expired entries`)
+          console.log(`[sealtok] Cleanup removed ${cleaned} expired entries`)
         }
       } catch (error) {
         if (this.config.debug) {
-          console.error('[sigil] Cleanup error:', error)
+          console.error('[sealtok] Cleanup error:', error)
         }
       }
     }, interval)
 
     if (this.config.debug) {
-      console.log(`[sigil] Auto-cleanup started with ${interval}ms interval`)
+      console.log(`[sealtok] Auto-cleanup started with ${interval}ms interval`)
     }
   }
 
@@ -186,7 +186,7 @@ export abstract class RevocationStore {
       this.cleanupTimer = undefined
       
       if (this.config.debug) {
-        console.log('[sigil] Auto-cleanup stopped')
+        console.log('[sealtok] Auto-cleanup stopped')
       }
     }
   }

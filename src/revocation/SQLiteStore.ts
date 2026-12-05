@@ -26,7 +26,7 @@ export class SQLiteStore extends RevocationStore {
   constructor(config: SQLiteStoreConfig = {}) {
     super(config)
     this.config = {
-      database: './webtoken-revocations.db',
+      database: './sealtok-revocations.db',
       memory: false,
       ...config,
     }
@@ -64,7 +64,7 @@ export class SQLiteStore extends RevocationStore {
     this.initialized = true
 
     if (this.config.debug) {
-      console.log(`[sigil] SQLiteStore initialized: ${this.config.memory ? ':memory:' : this.config.database}`)
+      console.log(`[sealtok] SQLiteStore initialized: ${this.config.memory ? ':memory:' : this.config.database}`)
     }
   }
 
@@ -161,7 +161,7 @@ export class SQLiteStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked token in SQLite: ${identifier.jti}`)
+      console.log(`[sealtok] Revoked token in SQLite: ${identifier.jti}`)
     }
   }
 
@@ -192,7 +192,7 @@ export class SQLiteStore extends RevocationStore {
     )
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked by composite key in SQLite: ${key}`)
+      console.log(`[sealtok] Revoked by composite key in SQLite: ${key}`)
     }
   }
 
@@ -260,7 +260,7 @@ export class SQLiteStore extends RevocationStore {
     userStmt.run(userId, now, reason || 'User revoked')
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked all tokens for user: ${userId}`)
+      console.log(`[sealtok] Revoked all tokens for user: ${userId}`)
     }
   }
 
@@ -285,7 +285,7 @@ export class SQLiteStore extends RevocationStore {
     insertStmt.run(sessionId, result?.jti || null, now, reason || null)
 
     if (this.config.debug) {
-      console.log(`[sigil] Revoked session in SQLite: ${sessionId}`)
+      console.log(`[sealtok] Revoked session in SQLite: ${sessionId}`)
     }
   }
 
@@ -334,7 +334,7 @@ export class SQLiteStore extends RevocationStore {
     const totalCleaned = tokensResult.changes
 
     if (this.config.debug && totalCleaned > 0) {
-      console.log(`[sigil] SQLiteStore cleaned ${totalCleaned} expired entries`)
+      console.log(`[sealtok] SQLiteStore cleaned ${totalCleaned} expired entries`)
     }
 
     return totalCleaned
@@ -349,7 +349,7 @@ export class SQLiteStore extends RevocationStore {
       this.initialized = false
 
       if (this.config.debug) {
-        console.log('[sigil] SQLiteStore disconnected')
+        console.log('[sealtok] SQLiteStore disconnected')
       }
     }
   }

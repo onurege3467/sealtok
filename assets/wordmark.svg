@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64" fill="none" role="img" aria-label="Sigil">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" fill="none" role="img" aria-label="Sealtok">
   <circle cx="32" cy="32" r="27" stroke="#5B43E0" stroke-width="4"/>
   <path d="M40 22.5a8 8 0 1 0-8 9.5a8 8 0 1 1-8 9.5" stroke="#5B43E0" stroke-width="5" stroke-linecap="round"/>
-  <text x="76" y="44" font-family="'Bricolage Grotesque',ui-sans-serif,-apple-system,'Segoe UI',sans-serif" font-size="36" font-weight="800" letter-spacing="-1" fill="#5B43E0">sigil</text>
+  <text x="76" y="44" font-family="'Bricolage Grotesque',ui-sans-serif,-apple-system,'Segoe UI',sans-serif" font-size="36" font-weight="800" letter-spacing="-1" fill="#5B43E0">sealtok</text>
 </svg>
