@@ -1,12 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import {
-  createToken,
-  verifyToken,
-  MemoryStore,
-  SQLiteStore,
-  RevocationManager,
-  TokenRevokedError,
-} from '../src/index.js'
+import { createToken, verifyToken } from '../src/core/Token.js'
+import { MemoryStore, SQLiteStore, RevocationManager } from '../src/revocation/index.js'
+import { TokenRevokedError } from '../src/types/index.js'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
@@ -73,8 +68,8 @@ describe('Token Revocation', () => {
       // Add expired token
       await store.revoke({
         jti: 'expired-token',
-        exp: Math.floor(Date.now() / 1000) - 100, // Already expired
-        revokedAt: Math.floor(Date.now() / 1000) - 200,
+        exp: Math.floor(Date.now() / 1000) - 1000, // Already expired
+        revokedAt: Math.floor(Date.now() / 1000) - 2000,
       })
 
       const cleaned = await store.cleanup()
@@ -90,8 +85,8 @@ describe('Token Revocation', () => {
       // Add expired token
       await store.revoke({
         jti: 'auto-expired',
-        exp: Math.floor(Date.now() / 1000) - 100,
-        revokedAt: Math.floor(Date.now() / 1000) - 200,
+        exp: Math.floor(Date.now() / 1000) - 1000,
+        revokedAt: Math.floor(Date.now() / 1000) - 2000,
       })
 
       // Wait for cleanup

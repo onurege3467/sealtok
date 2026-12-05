@@ -26,6 +26,7 @@ export class MemoryStore extends RevocationStore {
   private revokedTokens: Map<string, RevokedEntry> = new Map()
   private userTokens: Map<string, Set<string>> = new Map() // userId -> Set<jti>
   private revokedSessions: Set<string> = new Set()
+  private revokedUsers: Set<string> = new Set() // user-wide revocation, kept apart from jti values
   private compositeKeys: Map<string, CompositeKeyEntry> = new Map()
 
   constructor(config: RevocationStoreConfig = {}) {
@@ -64,7 +65,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked token: ${identifier.jti}`)
+      console.log(`[sigil] Revoked token: ${identifier.jti}`)
     }
   }
 
@@ -79,8 +80,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     // Check if expired (should be cleaned up, but double-check)
-    const now = Math.floor(Date.now() / 1000)
-    if (entry.exp < now) {
+    if (entry.exp < this.cutoff()) {
       // Auto-remove expired entry
       this.revokedTokens.delete(jti)
       return false
@@ -99,12 +99,12 @@ export class MemoryStore extends RevocationStore {
     }
 
     // Filter out expired tokens
-    const now = Math.floor(Date.now() / 1000)
+    const cutoff = this.cutoff()
     const validJtis: string[] = []
 
     for (const jti of jtis) {
       const entry = this.revokedTokens.get(jti)
-      if (entry && entry.exp >= now) {
+      if (entry && entry.exp >= cutoff) {
         validJtis.push(jti)
       } else {
         // Clean up expired reference
@@ -124,27 +124,19 @@ export class MemoryStore extends RevocationStore {
     const jtis = this.userTokens.get(userId)
     const now = Math.floor(Date.now() / 1000)
 
-    if (!jtis) {
-      // Create a marker to indicate all user tokens should be revoked
-      this.userTokens.set(userId, new Set(['*']))
-    } else {
-      // Update existing tokens
+    this.revokedUsers.add(userId)
+    if (jtis) {
       for (const jti of jtis) {
-        if (jti === '*') continue // Skip marker
-        
         const entry = this.revokedTokens.get(jti)
         if (entry) {
           entry.revokedAt = now
           entry.reason = reason || 'User revoked'
         }
       }
-      
-      // Add marker for future tokens
-      jtis.add('*')
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked all tokens for user: ${userId}`)
+      console.log(`[sigil] Revoked all tokens for user: ${userId}`)
     }
   }
 
@@ -163,7 +155,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked session: ${sessionId}`)
+      console.log(`[sigil] Revoked session: ${sessionId}`)
     }
   }
 
@@ -178,8 +170,7 @@ export class MemoryStore extends RevocationStore {
    * Check if a user's all tokens should be rejected
    */
   async isUserRevoked(userId: string): Promise<boolean> {
-    const jtis = this.userTokens.get(userId)
-    return jtis?.has('*') || false
+    return this.revokedUsers.has(userId)
   }
 
   /**
@@ -199,7 +190,7 @@ export class MemoryStore extends RevocationStore {
     this.compositeKeys.set(key, entry)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked composite key: ${key}`)
+      console.log(`[sigil] Revoked composite key: ${key}`)
     }
   }
 
@@ -214,8 +205,7 @@ export class MemoryStore extends RevocationStore {
     }
 
     // Check if expired (should be cleaned up, but double-check)
-    const now = Math.floor(Date.now() / 1000)
-    if (entry.exp < now) {
+    if (entry.exp < this.cutoff()) {
       // Auto-remove expired entry
       this.compositeKeys.delete(key)
       return false
@@ -228,7 +218,7 @@ export class MemoryStore extends RevocationStore {
    * Manual cleanup of expired entries
    */
   async cleanup(): Promise<number> {
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     let cleaned = 0
 
     // Clean revoked tokens
@@ -254,16 +244,11 @@ export class MemoryStore extends RevocationStore {
 
     // Clean empty user entries
     for (const [userId, jtis] of this.userTokens) {
-      if (jtis.size === 0 || (jtis.size === 1 && jtis.has('*'))) {
-        // Keep entries with '*' marker, but clean truly empty ones
-        if (jtis.size === 0) {
-          this.userTokens.delete(userId)
-        }
-      }
+      if (jtis.size === 0) this.userTokens.delete(userId)
     }
 
     if (this.config.debug && cleaned > 0) {
-      console.log(`[WebToken] MemoryStore cleaned ${cleaned} expired entries`)
+      console.log(`[sigil] MemoryStore cleaned ${cleaned} expired entries`)
     }
 
     return cleaned
@@ -277,10 +262,11 @@ export class MemoryStore extends RevocationStore {
     this.revokedTokens.clear()
     this.userTokens.clear()
     this.revokedSessions.clear()
+    this.revokedUsers.clear()
     this.compositeKeys.clear()
 
     if (this.config.debug) {
-      console.log('[WebToken] MemoryStore disconnected')
+      console.log('[sigil] MemoryStore disconnected')
     }
   }
 

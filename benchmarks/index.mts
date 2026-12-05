@@ -1,31 +1,35 @@
-import { randomBytes } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { createToken, verifyToken, Ed25519 } from '../src/index.js'
+import { sign, verify, inspect, keys } from '../src/index.js'
 
-const SECRET = randomBytes(32)
-const KEYS = await Ed25519.generateKeyPair()
 const N = Number(process.env.BENCH_N ?? 20_000)
 const payload = { userId: 'user-123456', role: 'admin', permissions: ['read', 'write', 'delete'], metadata: { department: 'engineering', level: 5 } }
 
-async function bench(name: string, fn: () => Promise<unknown>): Promise<void> {
+async function bench(name: string, fn: () => unknown, n = N): Promise<void> {
   for (let i = 0; i < 1000; i++) await fn()
   const t = performance.now()
-  for (let i = 0; i < N; i++) await fn()
+  for (let i = 0; i < n; i++) await fn()
   const ms = performance.now() - t
-  console.log(`${name.padEnd(28)} ${Math.round((N / ms) * 1000).toLocaleString()} ops/s`)
+  console.log(`${name.padEnd(30)} ${Math.round((n / ms) * 1000).toLocaleString().padStart(9)} ops/s`)
 }
 
-const local = (await createToken({ format: 'binary', algorithm: 'v1.local', secret: SECRET, payload, expiresIn: '1h' })).token
-const pub = (await createToken({ format: 'binary', algorithm: 'v1.public', privateKey: KEYS.privateKey, payload, expiresIn: '1h' })).token
+const secret = keys.secret()
+const ed = await keys.pair()
+const local = await sign(payload, secret)
+const pub = await sign(payload, ed.privateKey)
 
-await bench('create v1.local (binary)', () => createToken({ format: 'binary', algorithm: 'v1.local', secret: SECRET, payload, expiresIn: '1h' }))
-await bench('verify v1.local (binary)', () => verifyToken(local, { secret: SECRET }))
-await bench('create v1.public (binary)', () => createToken({ format: 'binary', algorithm: 'v1.public', privateKey: KEYS.privateKey, payload, expiresIn: '1h' }))
-await bench('verify v1.public (binary)', () => verifyToken(pub, { publicKey: KEYS.publicKey }))
+await bench('sign   v1.local (AES-GCM)', () => sign(payload, secret))
+await bench('verify v1.local (AES-GCM)', () => verify(local, secret))
+await bench('sign   v1.public (Ed25519)', () => sign(payload, ed.privateKey))
+await bench('verify v1.public (Ed25519)', () => verify(pub, ed.publicKey))
+await bench('inspect v1.public', () => inspect(pub))
+const proto = await sign(payload, ed.privateKey, { format: 'protobuf' })
+await bench('verify v1.public (protobuf)', () => verify(proto, ed.publicKey))
 
-const { MLDSA65 } = await import('../src/index.js')
-const PQ = await MLDSA65.generateKeyPair()
-const pq = (await createToken({ format: 'binary', algorithm: 'v3.public', privateKey: PQ.privateKey, payload, expiresIn: '1h' })).token
-await bench('create v3.public (ML-DSA-65)', () => createToken({ format: 'binary', algorithm: 'v3.public', privateKey: PQ.privateKey, payload, expiresIn: '1h' }))
-await bench('verify v3.public (ML-DSA-65)', () => verifyToken(pq, { publicKey: PQ.publicKey }))
-console.log(`\ntoken length: v1.public=${pub.length}  v3.public=${pq.length} chars`)
+let pq = ''
+try {
+  const p = await keys.pair('pq')
+  pq = await sign(payload, p.privateKey)
+  await bench('sign   v3.public (ML-DSA-65)', () => sign(payload, p.privateKey))
+  await bench('verify v3.public (ML-DSA-65)', () => verify(pq, p.publicKey))
+} catch { console.log('ML-DSA-65 unavailable on this Node') }
+console.log(`\ntoken length: v1.local=${local.length}  v1.public=${pub.length}${pq ? `  v3.public=${pq.length}` : ''} chars`)

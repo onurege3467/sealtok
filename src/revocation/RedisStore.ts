@@ -89,7 +89,7 @@ export class RedisStore extends RevocationStore {
 
   private calculateTTL(exp: number): number {
     const now = Math.floor(Date.now() / 1000)
-    const ttl = exp - now
+    const ttl = exp + (this.config.expiryGraceSeconds ?? 300) - now
     return Math.max(ttl, 1)
   }
 
@@ -135,7 +135,7 @@ export class RedisStore extends RevocationStore {
     await pipeline.exec()
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked token in Redis: ${identifier.jti} (TTL: ${ttl}s)`)
+      console.log(`[sigil] Revoked token in Redis: ${identifier.jti} (TTL: ${ttl}s)`)
     }
   }
 
@@ -196,7 +196,7 @@ export class RedisStore extends RevocationStore {
     await this.client!.sadd(userKey, userId)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked ${jtis.length} tokens for user: ${userId}`)
+      console.log(`[sigil] Revoked ${jtis.length} tokens for user: ${userId}`)
     }
   }
 
@@ -210,16 +210,16 @@ export class RedisStore extends RevocationStore {
       await this.revoke({
         jti,
         sessionId,
-        exp: Math.floor(Date.now() / 1000) + 86400,
+        exp: Math.floor(Date.now() / 1000) + this.config.sessionRevocationTtl!,
         revokedAt: Math.floor(Date.now() / 1000),
         reason: reason || 'Session revoked',
       })
     } else {
-      await this.client!.setex(sessionKey, 86400, 'revoked')
+      await this.client!.setex(sessionKey, this.config.sessionRevocationTtl!, 'revoked')
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked session in Redis: ${sessionId}`)
+      console.log(`[sigil] Revoked session in Redis: ${sessionId}`)
     }
   }
 
@@ -265,7 +265,7 @@ export class RedisStore extends RevocationStore {
     await pipeline.exec()
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked composite key in Redis: ${key} (TTL: ${ttl}s)`)
+      console.log(`[sigil] Revoked composite key in Redis: ${key} (TTL: ${ttl}s)`)
     }
   }
 
@@ -303,7 +303,7 @@ export class RedisStore extends RevocationStore {
     } while (cursor !== '0')
 
     if (this.config.debug && cleaned > 0) {
-      console.log(`[WebToken] RedisStore cleaned ${cleaned} orphaned references`)
+      console.log(`[sigil] RedisStore cleaned ${cleaned} orphaned references`)
     }
 
     return cleaned
@@ -317,11 +317,11 @@ export class RedisStore extends RevocationStore {
         await this.client.quit()
 
         if (this.config.debug) {
-          console.log('[WebToken] RedisStore disconnected')
+          console.log('[sigil] RedisStore disconnected')
         }
       } catch (error) {
         if (this.config.debug) {
-          console.error('[WebToken] Redis disconnect error:', error)
+          console.error('[sigil] Redis disconnect error:', error)
         }
       }
       this.client = null

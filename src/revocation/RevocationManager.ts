@@ -30,7 +30,7 @@ export class RevocationManager {
     }
 
     if (this.config.debug) {
-      console.log('[WebToken] RevocationManager initialized')
+      console.log('[sigil] RevocationManager initialized')
     }
   }
 
@@ -64,7 +64,7 @@ export class RevocationManager {
     await this.store.revoke(identifier)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Token revoked: ${identifier.jti}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sigil] Token revoked: ${identifier.jti}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -88,7 +88,7 @@ export class RevocationManager {
     await this.store.revoke(identifier)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Token revoked by JTI: ${jti}`)
+      console.log(`[sigil] Token revoked by JTI: ${jti}`)
     }
   }
 
@@ -111,7 +111,7 @@ export class RevocationManager {
     await this.store.revoke(identifier)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Token revoked by composite key: ${compositeKey}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sigil] Token revoked by composite key: ${compositeKey}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -188,7 +188,7 @@ export class RevocationManager {
     await this.store.revokeAllForUser(userId, reason)
 
     if (this.config.debug) {
-      console.log(`[WebToken] All tokens revoked for user: ${userId}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sigil] All tokens revoked for user: ${userId}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -199,7 +199,7 @@ export class RevocationManager {
     await this.store.revokeSession(sessionId, reason)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Session revoked: ${sessionId}${reason ? ` (${reason})` : ''}`)
+      console.log(`[sigil] Session revoked: ${sessionId}${reason ? ` (${reason})` : ''}`)
     }
   }
 
@@ -208,11 +208,9 @@ export class RevocationManager {
    * This is called automatically by verifyToken
    */
   async checkRevoked(token: DecodedToken, tokenConfig?: IdentifierConfig): Promise<boolean> {
-    // Get token-specific config from token payload if available
-    const payloadConfig = (token.payload as any).identifierConfig as IdentifierConfig | undefined
-    // Merge configs: store config -> payload config -> explicit tokenConfig
-    let mergedConfig = this.mergeConfigs(this.config.identifierConfig, payloadConfig)
-    mergedConfig = this.mergeConfigs(mergedConfig, tokenConfig)
+    // Merge configs: manager config -> explicit tokenConfig.
+    // Never read config from the token payload: it is attacker-influenced data.
+    const mergedConfig = this.mergeConfigs(this.config.identifierConfig, tokenConfig)
     
     // Use IdentifierExtractor to extract all identifiers
     const identifiers = IdentifierExtractor.extractIdentifiers(token.payload, mergedConfig)
@@ -222,7 +220,7 @@ export class RevocationManager {
       const isRevoked = await this.store.isRevoked(identifiers.jti)
       if (isRevoked) {
         if (this.config.debug) {
-          console.log(`[WebToken] Token revoked (jti): ${identifiers.jti}`)
+          console.log(`[sigil] Token revoked (jti): ${identifiers.jti}`)
         }
         return true
       }
@@ -234,7 +232,7 @@ export class RevocationManager {
       const isRevoked = await this.store.isRevoked(identifiers.compositeKey)
       if (isRevoked) {
         if (this.config.debug) {
-          console.log(`[WebToken] Token revoked (composite key): ${identifiers.compositeKey}`)
+          console.log(`[sigil] Token revoked (composite key): ${identifiers.compositeKey}`)
         }
         return true
       }
@@ -243,7 +241,7 @@ export class RevocationManager {
         const isCompositeRevoked = await (this.store as any).isCompositeKeyRevoked(identifiers.compositeKey)
         if (isCompositeRevoked) {
           if (this.config.debug) {
-            console.log(`[WebToken] Token revoked (composite key): ${identifiers.compositeKey}`)
+            console.log(`[sigil] Token revoked (composite key): ${identifiers.compositeKey}`)
           }
           return true
         }
@@ -255,7 +253,7 @@ export class RevocationManager {
       const isUserRevoked = await this.isUserRevoked(identifiers.userId)
       if (isUserRevoked) {
         if (this.config.debug) {
-          console.log(`[WebToken] User revoked: ${identifiers.userId}`)
+          console.log(`[sigil] User revoked: ${identifiers.userId}`)
         }
         return true
       }
@@ -266,7 +264,7 @@ export class RevocationManager {
       const isSessionRevoked = await this.store.isSessionRevoked(identifiers.sessionId)
       if (isSessionRevoked) {
         if (this.config.debug) {
-          console.log(`[WebToken] Session revoked: ${identifiers.sessionId}`)
+          console.log(`[sigil] Session revoked: ${identifiers.sessionId}`)
         }
         return true
       }
@@ -331,7 +329,7 @@ export class RevocationManager {
     await this.store.disconnect()
 
     if (this.config.debug) {
-      console.log('[WebToken] RevocationManager disconnected')
+      console.log('[sigil] RevocationManager disconnected')
     }
   }
 

@@ -1,17 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest'
-import { 
-  createToken, 
-  verifyToken, 
-  decodeToken,
-  TokenExpiredError,
-  TokenNotBeforeError,
-  InvalidTokenError,
-  AES256GCM,
-  Ed25519,
-  MLDSA65,
-  BinaryFormat,
-  ProtobufFormat,
-} from '../src/index.js'
+import { createToken, verifyToken, decodeToken } from '../src/core/Token.js'
+import { TokenExpiredError, TokenNotBeforeError, InvalidTokenError } from '../src/types/index.js'
+import { AES256GCM, Ed25519, MLDSA65 } from '../src/algorithms/index.js'
+import { BinaryFormat, ProtobufFormat } from '../src/formats/index.js'
 import { randomBytes } from 'node:crypto'
 const SECRET = randomBytes(32)
 
@@ -316,7 +307,7 @@ describe('WebToken', () => {
     })
   })
 
-  describe('Post-quantum v3.public (ML-DSA-65)', () => {
+  describe.skipIf(!MLDSA65.isSupported())('Post-quantum v3.public (ML-DSA-65)', () => {
     const base = { format: 'binary' as const, payload: { role: 'admin' }, expiresIn: '1h' }
 
     it('generates FIPS 204 sized keys and derives the public key', async () => {

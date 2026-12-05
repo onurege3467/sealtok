@@ -64,7 +64,7 @@ export class SQLiteStore extends RevocationStore {
     this.initialized = true
 
     if (this.config.debug) {
-      console.log(`[WebToken] SQLiteStore initialized: ${this.config.memory ? ':memory:' : this.config.database}`)
+      console.log(`[sigil] SQLiteStore initialized: ${this.config.memory ? ':memory:' : this.config.database}`)
     }
   }
 
@@ -161,7 +161,7 @@ export class SQLiteStore extends RevocationStore {
     }
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked token in SQLite: ${identifier.jti}`)
+      console.log(`[sigil] Revoked token in SQLite: ${identifier.jti}`)
     }
   }
 
@@ -192,7 +192,7 @@ export class SQLiteStore extends RevocationStore {
     )
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked by composite key in SQLite: ${key}`)
+      console.log(`[sigil] Revoked by composite key in SQLite: ${key}`)
     }
   }
 
@@ -201,10 +201,10 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT 1 FROM revoked_tokens 
-      WHERE jti = ? AND exp > ?
+      WHERE jti = ? AND exp >= ?
     `)
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     const result = stmt.get(jti, now)
 
     return result !== undefined
@@ -215,10 +215,10 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT 1 FROM revoked_tokens 
-      WHERE composite_key = ? AND exp > ?
+      WHERE composite_key = ? AND exp >= ?
     `)
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     const result = stmt.get(key, now)
 
     return result !== undefined
@@ -229,10 +229,10 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT jti FROM revoked_tokens 
-      WHERE user_id = ? AND exp > ?
+      WHERE user_id = ? AND exp >= ?
     `)
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
     const results = stmt.all(userId, now)
 
     return results.map((row: any) => row.jti)
@@ -246,10 +246,10 @@ export class SQLiteStore extends RevocationStore {
     const updateStmt = this.db!.prepare(`
       UPDATE revoked_tokens 
       SET revoked_at = ?, reason = ?
-      WHERE user_id = ? AND exp > ?
+      WHERE user_id = ? AND exp >= ?
     `)
 
-    updateStmt.run(now, reason || 'User revoked', userId, now)
+    updateStmt.run(Math.floor(Date.now() / 1000), reason || 'User revoked', userId, this.cutoff())
 
     const userStmt = this.db!.prepare(`
       INSERT OR REPLACE INTO revoked_users 
@@ -260,18 +260,18 @@ export class SQLiteStore extends RevocationStore {
     userStmt.run(userId, now, reason || 'User revoked')
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked all tokens for user: ${userId}`)
+      console.log(`[sigil] Revoked all tokens for user: ${userId}`)
     }
   }
 
   async revokeSession(sessionId: string, reason?: string): Promise<void> {
     await this.ensureInitialized()
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
 
     const findStmt = this.db!.prepare(`
       SELECT jti FROM revoked_tokens 
-      WHERE session_id = ? AND exp > ?
+      WHERE session_id = ? AND exp >= ?
     `)
 
     const result = findStmt.get(sessionId, now)
@@ -285,7 +285,7 @@ export class SQLiteStore extends RevocationStore {
     insertStmt.run(sessionId, result?.jti || null, now, reason || null)
 
     if (this.config.debug) {
-      console.log(`[WebToken] Revoked session in SQLite: ${sessionId}`)
+      console.log(`[sigil] Revoked session in SQLite: ${sessionId}`)
     }
   }
 
@@ -316,7 +316,7 @@ export class SQLiteStore extends RevocationStore {
   async cleanup(): Promise<number> {
     await this.ensureInitialized()
 
-    const now = Math.floor(Date.now() / 1000)
+    const now = this.cutoff()
 
     const tokensStmt = this.db!.prepare(`
       DELETE FROM revoked_tokens WHERE exp < ?
@@ -326,7 +326,7 @@ export class SQLiteStore extends RevocationStore {
     const sessionsStmt = this.db!.prepare(`
       DELETE FROM revoked_sessions 
       WHERE jti NOT IN (
-        SELECT jti FROM revoked_tokens WHERE exp > ?
+        SELECT jti FROM revoked_tokens WHERE exp >= ?
       ) AND jti IS NOT NULL
     `)
     sessionsStmt.run(now)
@@ -334,7 +334,7 @@ export class SQLiteStore extends RevocationStore {
     const totalCleaned = tokensResult.changes
 
     if (this.config.debug && totalCleaned > 0) {
-      console.log(`[WebToken] SQLiteStore cleaned ${totalCleaned} expired entries`)
+      console.log(`[sigil] SQLiteStore cleaned ${totalCleaned} expired entries`)
     }
 
     return totalCleaned
@@ -349,7 +349,7 @@ export class SQLiteStore extends RevocationStore {
       this.initialized = false
 
       if (this.config.debug) {
-        console.log('[WebToken] SQLiteStore disconnected')
+        console.log('[sigil] SQLiteStore disconnected')
       }
     }
   }

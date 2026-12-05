@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sigil — fast, minimal, post-quantum ready tokens</title>
+<meta name="description" content="Encrypted or signed tokens for Node.js. AES-256-GCM, Ed25519 and ML-DSA-65. No runtime dependencies.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #EEF0F5; --ink: #171A2E; --ink-2: #4A4F6A; --seal: #5B43E0; --seal-soft: #E3DEFF;
+    --ok: #1F7A55; --rule: #C9CDDB; --white: #FBFBFD;
+    --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 var(--sans); }
+  a { color: var(--seal); }
+  :focus-visible { outline: 3px solid var(--seal); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+
+  header.top { display: flex; align-items: center; justify-content: space-between; padding: 26px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 22px; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+  .brand img { width: 30px; height: 30px; }
+  nav a { color: var(--ink-2); text-decoration: none; margin-left: 22px; font-size: 15px; }
+  nav a:hover { color: var(--ink); }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px; align-items: start; padding: 56px 0 88px; }
+  h1 { font-size: clamp(52px, 8vw, 104px); line-height: 0.92; letter-spacing: -0.045em; font-weight: 800; margin: 0 0 24px; font-variation-settings: 'opsz' 96; }
+  .lede { font-size: 20px; color: var(--ink-2); max-width: 30ch; margin: 0 0 32px; }
+  .install { display: inline-flex; align-items: center; gap: 14px; background: var(--ink); color: var(--white); font: 400 15px var(--mono); padding: 12px 12px 12px 18px; border-radius: 10px; }
+  .install button { font: 600 13px var(--sans); background: var(--seal); color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+
+  /* The sealer: the one memorable thing */
+  .sealer { background: var(--white); border: 1px solid var(--rule); border-radius: 16px; padding: 22px; }
+  .modes { display: flex; gap: 6px; margin-bottom: 16px; }
+  .modes button { white-space: nowrap; font: 600 14px var(--sans); background: transparent; color: var(--ink-2); border: 1px solid var(--rule); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+  .modes button[aria-pressed="true"] { background: var(--ink); color: var(--white); border-color: var(--ink); }
+  .sealer label { display: block; font-size: 14px; color: var(--ink-2); margin: 0 0 6px; }
+  textarea { width: 100%; min-height: 108px; resize: vertical; font: 400 14px/1.5 var(--mono); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px; }
+  .stamp { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; font-size: 14px; color: var(--ink-2); }
+  .stamp svg { width: 26px; height: 26px; flex: none; transition: transform .5s cubic-bezier(.2,.8,.2,1.2); }
+  .stamp.pulse svg { transform: rotate(-24deg) scale(1.12); }
+  .token { font: 400 13px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; background: var(--ink); color: #C9C3FF; border-radius: 10px; padding: 14px; max-height: 168px; overflow: auto; margin: 0; }
+  .token .dot { color: #fff; font-weight: 600; }
+  .meta { display: flex; justify-content: space-between; font-size: 14px; margin-top: 10px; color: var(--ink-2); }
+  .meta strong { color: var(--ink); font-weight: 600; }
+  .verified { color: var(--ok); font-weight: 600; }
+  .err { color: #B3261E; }
+
+  section { padding: 72px 0; border-top: 1px solid var(--rule); }
+  h2 { font-size: clamp(30px, 4vw, 44px); letter-spacing: -0.03em; line-height: 1.05; margin: 0 0 14px; font-weight: 800; }
+  .split { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 56px; align-items: start; }
+  .split p { color: var(--ink-2); max-width: 42ch; }
+  pre.code { margin: 0; background: var(--ink); color: #E6E8F2; font: 400 14.5px/1.7 var(--mono); padding: 22px 24px; border-radius: 14px; overflow-x: auto; }
+  .k { color: #A99BFF; } .s { color: #8FD6B4; } .c { color: #7C8199; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; color: var(--ink-2); font-size: 14px; }
+  td:first-child, th:first-child { padding-left: 0; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .yes { color: var(--ok); font-weight: 600; } .no { color: var(--ink-2); }
+  .note { font-size: 14px; color: var(--ink-2); margin-top: 14px; }
+
+  ul.facts { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px 48px; }
+  ul.facts b { display: block; font-size: 19px; margin-bottom: 4px; }
+  ul.facts span { color: var(--ink-2); }
+
+  footer { padding: 40px 0 56px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; display: flex; justify-content: space-between; }
+
+  @media (max-width: 860px) {
+    .hero, .split { grid-template-columns: 1fr; gap: 36px; }
+    .hero { padding-top: 24px; }
+    ul.facts { grid-template-columns: 1fr; }
+    nav a:not(:last-child) { display: none; }
+    .modes button { padding: 6px 11px; font-size: 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .stamp svg { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#"><img src="logo.svg" alt="">sigil</a>
+    <nav><a href="#api">API</a><a href="#compare">Algorithms</a><a href="https://github.com/onurege3467/webToken">GitHub</a></nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Tokens,<br>sealed.</h1>
+        <p class="lede">Encrypted or signed tokens for Node.js. Fast, tiny, and ready for post-quantum.</p>
+        <div class="install"><span>npm install sigil</span><button type="button" id="copy">Copy</button></div>
+      </div>
+
+      <div class="sealer" aria-label="Try sigil in your browser">
+        <div class="modes" role="group" aria-label="Key type">
+          <button type="button" data-mode="secret" aria-pressed="true">Encrypted</button>
+          <button type="button" data-mode="ed25519" aria-pressed="false">Signed</button>
+          <button type="button" data-mode="pq" aria-pressed="false">Post-quantum</button>
+        </div>
+        <label for="payload">Payload</label>
+        <textarea id="payload" spellcheck="false">{ "userId": 42, "role": "admin" }</textarea>
+        <div class="stamp" id="stamp" aria-live="polite">
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="27" stroke="#5B43E0" stroke-width="4"/><path d="M40 22.5a8 8 0 1 0-8 9.5a8 8 0 1 1-8 9.5" stroke="#5B43E0" stroke-width="5" stroke-linecap="round"/></svg>
+          <span id="status">Sealing in your browser…</span>
+        </div>
+        <pre class="token" id="token" tabindex="0"></pre>
+        <div class="meta"><span id="size"></span><span id="note"></span></div>
+      </div>
+    </div>
+
+    <section id="api">
+      <div class="split">
+        <div>
+          <h2>Three functions.</h2>
+          <p>Make a key, sign, verify. The key decides the algorithm, so there's no <code>alg</code> header an attacker can swap.</p>
+        </div>
+<pre class="code"><span class="k">import</span> { sign, verify, keys } <span class="k">from</span> <span class="s">'sigil'</span>
+
+<span class="k">const</span> key = keys.secret(process.env.SIGIL_SECRET)
+
+<span class="k">const</span> token = <span class="k">await</span> sign({ userId: <span class="s">42</span> }, key, { expiresIn: <span class="s">'15m'</span> })
+<span class="k">const</span> { userId } = <span class="k">await</span> verify(token, key)
+
+<span class="c">// Signed instead of encrypted (add 'pq' for ML-DSA-65)</span>
+<span class="k">const</span> { privateKey, publicKey } = <span class="k">await</span> keys.pair()</pre>
+      </div>
+    </section>
+
+    <section id="compare">
+      <h2>Pick a key, get the algorithm.</h2>
+      <table>
+        <thead><tr><th>Key</th><th>Algorithm</th><th>Payload hidden</th><th>Quantum-safe</th><th>Token size</th><th>Verify / s</th></tr></thead>
+        <tbody>
+          <tr><td><code>keys.secret()</code></td><td>AES-256-GCM</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="num">~0.1 KB</td><td class="num">95,000</td></tr>
+          <tr><td><code>keys.pair()</code></td><td>Ed25519</td><td class="no">No</td><td class="no">No</td><td class="num">~0.15 KB</td><td class="num">27,000</td></tr>
+          <tr><td><code>keys.pair('pq')</code></td><td>ML-DSA-65 (FIPS 204)</td><td class="no">No</td><td class="yes">Yes</td><td class="num">~4.5 KB</td><td class="num">13,000</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Measured on one core, Node 26, 60-byte payload. ML-DSA-65 needs Node 24.7 or newer.</p>
+    </section>
+
+    <section>
+      <h2>Secure by default.</h2>
+      <ul class="facts">
+        <li><b>Keys never ride in the token.</b><span>The header is authenticated: bound as AAD when encrypted, covered by the signature when signed.</span></li>
+        <li><b>Every token expires.</b><span>Tokens without <code>exp</code> are rejected, and oversized tokens are dropped before any decoding.</span></li>
+        <li><b>Revoke when you need to.</b><span>Revoke by token, user, session or composite key. Works with memory, Redis or SQLite.</span></li>
+        <li><b>Nothing to audit but Node.</b><span>No runtime dependencies. All crypto runs through <code>node:crypto</code>.</span></li>
+      </ul>
+    </section>
+  </main>
+
+  <footer><span>MIT licensed</span><a href="https://github.com/onurege3467/webToken">Source on GitHub</a></footer>
+</div>
+
+<script type="module">
+  // Demo only: real AES-256-GCM / Ed25519 via WebCrypto with the sigil token layout.
+  // ML-DSA-65 is not in browsers yet, so that mode shows a signature of the real size.
+  const $ = (id) => document.getElementById(id)
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const enc = new TextEncoder()
+  let mode = 'secret', timer, aesKey, edKey
+
+  function body(json, version, purpose) {
+    const data = enc.encode(JSON.stringify(json))
+    const now = Math.floor(Date.now() / 1000)
+    const head = [0, 3, version, purpose, 1]
+    const claim = (m, n) => [m, 0, 4, n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]
+    return new Uint8Array([...head, ...claim(4, now + 3600), ...claim(6, now), 8, data.length >> 8, data.length & 255, ...data, 0])
+  }
+
+  async function seal() {
+    let json
+    try { json = JSON.parse($('payload').value) } catch { $('status').innerHTML = '<span class="err">That isn’t valid JSON yet.</span>'; return }
+    const header = { secret: [2, 1, 1], ed25519: [1, 2, 1], pq: [3, 2, 1] }[mode]
+    const h = new Uint8Array(header)
+    let left, right, label
+    if (mode === 'secret') {
+      aesKey ??= await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+      const iv = crypto.getRandomValues(new Uint8Array(12))
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: h }, aesKey, body(json, header[0], header[1]))
+      left = b64u(h); right = b64u(new Uint8Array([...iv, ...new Uint8Array(ct)])); label = 'AES-256-GCM. The payload is unreadable.'
+    } else {
+      const b = body(json, header[0], header[1])
+      const signed = new Uint8Array([...h, ...b])
+      let sig
+      if (mode === 'ed25519') {
+        try {
+          edKey ??= await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign'])
+          sig = await crypto.subtle.sign({ name: 'Ed25519' }, edKey.privateKey, signed)
+        } catch { sig = crypto.getRandomValues(new Uint8Array(64)) }
+        label = 'Ed25519. Readable, but tamper-proof.'
+      } else {
+        sig = new Uint8Array(3309); for (let i = 0; i < 3309; i += 65536) crypto.getRandomValues(sig.subarray(i, i + 65536))
+        label = 'ML-DSA-65 (size-accurate demo).'
+      }
+      left = b64u(signed); right = b64u(sig)
+    }
+    $('token').innerHTML = `${left}<span class="dot">.</span>${right}`
+    const len = left.length + right.length + 1
+    $('size').innerHTML = `<strong>${len.toLocaleString()}</strong> characters`
+    $('note').textContent = label
+    $('status').innerHTML = '<span class="verified">Sealed.</span> Edit the payload to reseal.'
+    const s = $('stamp'); s.classList.remove('pulse'); void s.offsetWidth; s.classList.add('pulse'); setTimeout(() => s.classList.remove('pulse'), 500)
+  }
+
+  $('payload').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(seal, 120) })
+  document.querySelectorAll('.modes button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.modes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    mode = b.dataset.mode; seal()
+  }))
+  $('copy').addEventListener('click', async () => {
+    await navigator.clipboard.writeText('npm install sigil'); $('copy').textContent = 'Copied'
+    setTimeout(() => ($('copy').textContent = 'Copy'), 1400)
+  })
+  seal()
+</script>
+</body>
+</html>
