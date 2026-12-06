@@ -153,6 +153,7 @@ function b64e(b: Uint8Array): string {
 
 function b64d(s: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new MalformedTokenError('Invalid base64url')
+  if (s.length % 4 === 1) throw new MalformedTokenError('Invalid base64url') // atob would throw a DOMException
   const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4))
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
