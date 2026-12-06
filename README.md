@@ -581,7 +581,14 @@ npm run benchmark    # ops/s on this machine: one core, then 64 calls in flight
 npm run build        # dist/ (ESM + CJS)
 ```
 
-The repository has no CI, so run these before you merge.
+CI runs the type check, tests and build on Node 20, 22 and 24 for every pull request and every push to `main`.
+
+To release, bump the version and push the tag; GitHub Actions publishes to npm with a provenance attestation:
+
+```bash
+npm version patch            # or minor / major; also updates VERSION in src/index.ts
+git push --follow-tags
+```
 
 ## Requirements
 

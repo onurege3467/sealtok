@@ -30,7 +30,8 @@
     "test:watch": "vitest",
     "benchmark": "tsx benchmarks/index.mts",
     "typecheck": "tsc --noEmit",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "version": "node scripts/sync-version.mjs && git add src/index.ts"
   },
   "keywords": [
     "token",
