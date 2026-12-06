@@ -3,7 +3,7 @@
  * Each case is a separate test so a failure names the exact combination.
  */
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, generateKeyPairSync } from 'node:crypto'
 import { sign, verify, inspect, keys, configure } from '../src/sealtok.js'
 import { MemoryStore, SQLiteStore, RevocationManager } from '../src/revocation/index.js'
 import { BinaryFormat, ProtobufFormat } from '../src/formats/index.js'
@@ -12,16 +12,20 @@ import { SealtokError, TokenExpiredError, TokenNotBeforeError, TokenRevokedError
 
 afterEach(() => { vi.useRealTimers(); configure({ threads: true }) })
 
-const KINDS = ['secret', 'ed25519', 'pq'] as const
+// ML-DSA-65 needs Node >= 24.7; on older Node the pq cases are left out
+const HAS_PQ = (() => { try { generateKeyPairSync('ml-dsa-65' as any); return true } catch { return false } })()
+const ALL_KINDS = ['secret', 'ed25519', 'pq'] as const
+const KINDS = ALL_KINDS.filter((k) => HAS_PQ || k !== 'pq')
+const ASYM = (['ed25519', 'pq'] as const).filter((k) => HAS_PQ || k !== 'pq')
 const FORMATS = ['binary', 'protobuf'] as const
-type Kind = typeof KINDS[number]
+type Kind = typeof ALL_KINDS[number]
 const K: Record<Kind, { s: any; v: any }> = {} as any
 
 beforeAll(async () => {
   const s = keys.secret()
   K.secret = { s, v: s }
   const e = await keys.pair(); K.ed25519 = { s: e.privateKey, v: e.publicKey }
-  const q = await keys.pair('pq'); K.pq = { s: q.privateKey, v: q.publicKey }
+  if (HAS_PQ) { const q = await keys.pair('pq'); K.pq = { s: q.privateKey, v: q.publicKey } }
 })
 
 // Deterministic PRNG so failures reproduce
@@ -124,7 +128,7 @@ describe('a key of another kind or another instance is refused', () => {
       }
     })
   }
-  for (const kind of ['ed25519', 'pq'] as const) {
+  for (const kind of ASYM) {
     it(`${kind}: private key cannot verify`, async () => {
       const t = await sign({}, K[kind].s)
       await expect(verify(t, K[kind].s as any)).rejects.toThrow(TypeError)
@@ -251,7 +255,7 @@ describe('garbage never verifies and never crashes', () => {
 })
 
 describe('inspect', () => {
-  for (const kind of ['ed25519', 'pq'] as const) for (const format of FORMATS) for (const [name, p] of Object.entries(PAYLOADS).slice(0, 10)) {
+  for (const kind of ASYM) for (const format of FORMATS) for (const [name, p] of Object.entries(PAYLOADS).slice(0, 10)) {
     it(`${kind} / ${format} / ${name}: reads claims without a key`, async () => {
       const t = await sign(p, K[kind].s, { format, subject: 's' })
       const d = inspect(t)
@@ -273,7 +277,7 @@ describe('keys: export / import', () => {
       expect(await verify(await sign({ i }, k), k2)).toEqual({ i })
     })
   }
-  for (const kind of ['ed25519', 'pq'] as const) for (let i = 0; i < 6; i++) {
+  for (const kind of ASYM) for (let i = 0; i < 6; i++) {
     it(`${kind} #${i} private+public round trip`, async () => {
       const { privateKey, publicKey } = await keys.pair(kind)
       const sk = keys.import(keys.export(privateKey)) as any
@@ -359,7 +363,7 @@ describe('size limits', () => {
 })
 
 describe('thread pool on and off give identical results', () => {
-  for (const threads of [true, false]) for (const kind of ['ed25519', 'pq'] as const) for (const conc of [1, 8, 32]) {
+  for (const threads of [true, false]) for (const kind of ASYM) for (const conc of [1, 8, 32]) {
     it(`threads=${threads} / ${kind} / ${conc} concurrent`, async () => {
       configure({ threads })
       const ts = await Promise.all(Array.from({ length: conc }, (_, i) => sign({ i }, K[kind].s)))
