@@ -35,6 +35,16 @@
         "types": "./dist/web.d.ts",
         "default": "./dist/web.js"
       }
+    },
+    "./advanced": {
+      "import": {
+        "types": "./dist/advanced.d.mts",
+        "default": "./dist/advanced.mjs"
+      },
+      "require": {
+        "types": "./dist/advanced.d.ts",
+        "default": "./dist/advanced.js"
+      }
     }
   },
   "files": [

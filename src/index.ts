@@ -55,7 +55,5 @@ export {
 // Access + refresh sessions
 export { createSessions, type Sessions, type SessionOptions, type TokenPair } from './sessions.js'
 
-// Low-level primitives (advanced use)
-export { AES256GCM, Ed25519, MLDSA65 } from './algorithms/index.js'
 
 export const VERSION = '1.3.0'

@@ -1,8 +1,9 @@
+import { MLDSA65 } from '../src/advanced.js'
 import { describe, it, expect } from 'vitest'
 import {
   sign, verify, inspect, keys,
   TokenExpiredError, InvalidTokenError, AlgorithmMismatchError, TokenRevokedError, SealtokError,
-  MemoryStore, RevocationManager, MLDSA65,
+  MemoryStore, RevocationManager,
 } from '../src/index.js'
 
 const PQ = MLDSA65.isSupported()

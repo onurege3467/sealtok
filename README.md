@@ -637,17 +637,20 @@ new MemoryStore(config?) / new SQLiteStore(config?) / new RedisStore(config?)
 new RevocationManager({ store, identifierConfig?, debug? })
 createRevocationManager(store, options?)
 
+// Sessions
+createSessions({ key, store, verifyKey?, accessTtl?, refreshTtl?, issuer?, audience? })
+
 // Errors
-SealtokError, InvalidTokenError, InvalidSignatureError, AlgorithmMismatchError,
-TokenExpiredError, TokenNotBeforeError, TokenRevokedError
+SealtokError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError,
+AlgorithmMismatchError, TokenExpiredError, TokenNotBeforeError, TokenRevokedError, TokenReusedError
 
 // Types
 KeyKind, SecretKey, PrivateKey, PublicKey, SigningKey, VerifyingKey, AnyKey,
 SignOptions, VerifyOptions, DecodedToken, TokenPayload, TokenHeader,
 IdentifierConfig, CompositeKeyConfig, RevocationStore
 
-// Low-level primitives
-AES256GCM, Ed25519, MLDSA65
+// sealtok/web: sign, verify, inspect, keys (async), same errors
+// sealtok/advanced: AES256GCM, Ed25519, MLDSA65 (raw primitives)
 VERSION   // '1.3.0'
 ```
 
@@ -665,6 +668,7 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 | A wrong secret threw `InvalidTokenError` (`INVALID_TOKEN`) | It throws `InvalidSignatureError` (`INVALID_SIGNATURE`), the same as a wrong public key |
 | `sign` added no `jti` unless you passed one | Every token gets a random UUID `jti`, so any token can be revoked. Pass `jti: false` for the old behaviour. |
 | `performance.useBufferPool`, `performance.cacheValidations` | Removed (they had no effect since 1.1) |
+| `import { AES256GCM, Ed25519, MLDSA65 } from 'sealtok'` | `from 'sealtok/advanced'` |
 | Bad tokens and claim mismatches threw `InvalidTokenError` with code `INVALID_TOKEN` | Still `instanceof InvalidTokenError`, but now the subclasses `MalformedTokenError` (`MALFORMED_TOKEN`) and `ClaimError` (`INVALID_CLAIM`). Update checks on `err.code`. |
 | A custom `RevocationStore` subclass | Gets a default `consume()`; override it with an atomic version if your store is shared between processes |
 

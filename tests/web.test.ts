@@ -48,7 +48,7 @@ describe('sealtok/web', () => {
       [async () => web.verify(await web.sign({}, k, { audience: 'a' }), k, { audience: 'b' }), 'INVALID_CLAIM'],
       [async () => web.verify(await web.sign({}, k, { issuer: 'a' }), k, { issuer: 'b' }), 'INVALID_CLAIM'],
       [async () => web.verify(await web.sign({}, w.privateKey), k), 'ALGORITHM_MISMATCH'],
-      [async () => web.verify((await web.sign({}, w.privateKey)).replace(/.$/, 'A'), w.publicKey), 'INVALID_SIGNATURE'],
+      [async () => web.verify((await web.sign({}, w.privateKey)).replace(/\.(.)/, (_, c) => '.' + (c === 'A' ? 'B' : 'A')), w.publicKey), 'INVALID_SIGNATURE'],
       [async () => web.verify('nope', k), 'MALFORMED_TOKEN'],
       [async () => web.verify('a.b.c', k), 'MALFORMED_TOKEN'],
       [async () => web.verify('!!.@@', k), 'MALFORMED_TOKEN'],
