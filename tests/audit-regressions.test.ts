@@ -175,3 +175,18 @@ describe('review 2: limits, store expiry, shared redis, audience', () => {
     }
   })
 })
+
+describe('thread pool', () => {
+  it('signs and verifies the same way with threads on and off', async () => {
+    const { configure } = await import('../src/sealtok.js')
+    const { privateKey, publicKey } = await keys.pair()
+    for (const threads of [true, false]) {
+      configure({ threads })
+      const ts = await Promise.all(Array.from({ length: 20 }, (_, i) => sign({ i }, privateKey)))
+      const out = await Promise.all(ts.map(t => verify<any>(t, publicKey)))
+      expect(out.map(o => o.i)).toEqual([...Array(20).keys()])
+      await expect(verify(ts[0].slice(0, -4) + 'AAAA', publicKey)).rejects.toThrow()
+    }
+    configure({ threads: true })
+  })
+})

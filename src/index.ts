@@ -13,6 +13,7 @@ export {
   verify,
   inspect,
   keys,
+  configure,
   type KeyKind,
   type SecretKey,
   type PrivateKey,
