@@ -653,6 +653,19 @@ The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these 
 
 ## Migrating
 
+### From sealtok 1.x to 2.0
+
+Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check these four things:
+
+| 1.x | 2.0 |
+|---|---|
+| A number in `expiresIn`, `notBefore` or `maxAge` meant **milliseconds** | It means **seconds**, as in JWT. `expiresIn: 3600000` now means 41 days: write `3600` or `'1h'`. Strings like `'15m'` are unchanged. |
+| A wrong secret threw `InvalidTokenError` (`INVALID_TOKEN`) | It throws `InvalidSignatureError` (`INVALID_SIGNATURE`), the same as a wrong public key |
+| `performance.useBufferPool`, `performance.cacheValidations` | Removed (they had no effect since 1.1) |
+| A custom `RevocationStore` subclass | Gets a default `consume()`; override it with an atomic version if your store is shared between processes |
+
+New in 2.0: [key lists for rotation](#key-rotation), [sessions with refresh tokens](#sessions-and-refresh-tokens), [`sealtok/web`](#edge-and-browsers) for the edge, and [framework middleware](#frameworks).
+
 ### From `webtoken`
 
 `webtoken` has been withdrawn from npm and `sealtok` replaces it. Reissue tokens after you switch: compatibility with tokens issued by `webtoken` is not guaranteed.
@@ -695,6 +708,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 | December 2026, 1.1 | A second review hardened it further: key bytes that cannot be changed from outside, `keys.fromPassword` (scrypt), unlimited field sizes in the binary format, a stricter protobuf decoder, and user revocation that ends existing sessions without locking the account. Encrypted tokens became about three times faster. |
 | December 2026, 1.2 | Matching size limits for signing and verifying, user and session revocations that expire in every store, a Redis client shared with the app that is no longer closed, and audience values that always decode exactly. Ed25519 and ML-DSA-65 now use several cores, three to five times faster under load. |
 | December 2026, 1.3 | Faster again with the token format unchanged: encrypted tokens about a third quicker to make and to check, `inspect` about 60% quicker, and checks against a SQLite revocation store 2.7× faster. Releases now ship from CI with npm provenance. |
+| 2.0 | Grown into a full auth toolkit: middleware for Express, Fastify, Koa, Hono and Fetch handlers; verifying against a list of keys for rotation; access and refresh token sessions that detect a reused refresh token; and `sealtok/web`, which runs on WebCrypto at the edge with the same tokens. Numbers in time options became seconds, as in JWT. |
 
 ## FAQ
 

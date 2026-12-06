@@ -176,7 +176,8 @@
         <li><time>December 2026</time><b>Rebuilt as sealtok.</b><span>A security review of webtoken found serious flaws, so the old package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API. It passed a full security audit before it was published as <code>sealtok</code>.</span></li>
         <li><time>December 2026, 1.1</time><b>Hardened and faster.</b><span>A second review closed the remaining gaps: immutable key bytes, password keys with scrypt, unlimited field sizes, a stricter decoder and user revocation that no longer locks accounts. Encrypted tokens got about three times faster.</span></li>
         <li><time>December 2026, 1.2</time><b>Tidier limits and stores.</b><span>Signing and verifying share one size limit, revocations expire in every store, a shared Redis client stays open and audience values always decode exactly. Signatures now use every core: three to five times faster under load.</span></li>
-        <li class="now"><time>December 2026, 1.3</time><b>Faster still.</b><span>Same token format, about a third faster for encrypted tokens and 2.7× faster revocation checks with SQLite. Every release is now built and signed by CI.</span></li>
+        <li><time>December 2026, 1.3</time><b>Faster still.</b><span>Same token format, about a third faster for encrypted tokens and 2.7× faster revocation checks with SQLite. Every release is now built and signed by CI.</span></li>
+        <li class="now"><time>2.0</time><b>A full auth toolkit.</b><span>Framework middleware, key rotation, refresh-token sessions that catch reuse, and an edge build on WebCrypto that reads the same tokens.</span></li>
       </ol>
     </section>
   </main>
