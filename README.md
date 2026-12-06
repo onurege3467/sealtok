@@ -389,7 +389,22 @@ The project went through a full security audit in December 2026. Every finding i
 | `sign` ML-DSA-65 | 2,612 |
 | `verify` ML-DSA-65 | 13,722 |
 
-Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s). Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost. With a revocation store, all lookups for one token run at the same time, which costs one Redis round trip instead of up to five.
+Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s). Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost on one core.
+
+### Using several cores
+
+Ed25519 and ML-DSA-65 `sign` and `verify` run on Node's thread pool, so concurrent calls spread over several cores and never block the event loop. With 64 calls in flight (10-core machine):
+
+| Operation | one thread (`threads: false`) | thread pool, 4 threads | `UV_THREADPOOL_SIZE=10` |
+|---|---:|---:|---:|
+| `sign` Ed25519 | 64k | 208k | 265k |
+| `verify` Ed25519 | 28k | 96k | 130k |
+| `sign` ML-DSA-65 | 2.7k | 9.3k | 14.2k |
+| `verify` ML-DSA-65 | 14k | 47k | 72k |
+
+Handing work to a thread costs a few microseconds, so a lone Ed25519 call is about 30% slower. If you sign one token at a time and want the lowest latency, call `configure({ threads: false })` once at startup. The pool has 4 threads by default; set `UV_THREADPOOL_SIZE` (before Node starts) to your core count to use them all. AES-256-GCM always runs on the calling thread: at about 4 µs per token, moving it would cost more than it saves. To spread AES over every core, run one process per core (`node:cluster`, PM2).
+
+With a revocation store, all lookups for one token run at the same time, which costs one Redis round trip instead of up to five.
 
 ## Recipes
 
@@ -474,6 +489,7 @@ keys.pair(kind?: 'ed25519' | 'pq'): Promise<{ privateKey: PrivateKey; publicKey:
 keys.publicOf(key: PrivateKey): PublicKey
 keys.export(key: AnyKey): string
 keys.import(str: string): AnyKey
+configure(options: { threads?: boolean }): void   // threads: true by default
 
 // Revocation
 new MemoryStore(config?) / new SQLiteStore(config?) / new RedisStore(config?)
@@ -538,7 +554,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 | 2026 | Open-sourced on GitHub and npm as `webtoken`. |
 | December 2026 | A security review of `webtoken` found serious flaws, so the package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API, passed a full security audit, and was published as `sealtok`. |
 | December 2026, 1.1 | A second review hardened it further: key bytes that cannot be changed from outside, `keys.fromPassword` (scrypt), unlimited field sizes in the binary format, a stricter protobuf decoder, and user revocation that ends existing sessions without locking the account. Encrypted tokens became about three times faster. |
-| December 2026, 1.2 | Matching size limits for signing and verifying, user and session revocations that expire in every store, a Redis client shared with the app that is no longer closed, and audience values that always decode exactly. |
+| December 2026, 1.2 | Matching size limits for signing and verifying, user and session revocations that expire in every store, a Redis client shared with the app that is no longer closed, and audience values that always decode exactly. Ed25519 and ML-DSA-65 now use several cores, three to five times faster under load. |
 
 ## FAQ
 
