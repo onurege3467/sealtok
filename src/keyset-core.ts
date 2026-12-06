@@ -6,7 +6,7 @@
 export interface KeySetOptions {
   /** How long a fetched set is reused, in seconds (default 300) */
   ttl?: number
-  /** Fetch again at most this often, in seconds, for unknown keys and after a failed request (default 30) */
+  /** Minimum seconds between refetches triggered by unknown keys, and between retries after a failed request (default 30). An expired set is refetched at `ttl` regardless. */
   minRefresh?: number
   /** Give up on a request after this many seconds and keep the last good set (default 5) */
   timeout?: number
@@ -46,7 +46,7 @@ export function createRemoteKeys<K extends { type: string }>(
   }
   const ttl = (o.ttl ?? 300) * 1000, minRefresh = (o.minRefresh ?? 30) * 1000, timeout = (o.timeout ?? 5) * 1000
   const doFetch = o.fetch ?? (globalThis.fetch as unknown as NonNullable<KeySetOptions['fetch']>)
-  let cache: readonly K[] | undefined, loadedAt = 0, triedAt = -Infinity, inflight: Promise<readonly K[]> | undefined, gen = 0
+  let cache: readonly K[] | undefined, loadedAt = 0, failedAt = -Infinity, inflight: Promise<readonly K[]> | undefined, gen = 0
 
   async function fetchSet(signal: AbortSignal): Promise<readonly K[]> {
     // redirect: 'error' stops an https URL from being redirected somewhere else, http included
@@ -60,7 +60,6 @@ export function createRemoteKeys<K extends { type: string }>(
   function load(): Promise<readonly K[]> {
     if (inflight) return inflight
     const my = ++gen
-    triedAt = Date.now()
     const ac = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<never>((_, rej) => {
@@ -69,8 +68,12 @@ export function createRemoteKeys<K extends { type: string }>(
     // Promise.resolve().then: a fetch that throws synchronously still goes through the cleanup below
     const p = Promise.race([Promise.resolve().then(() => fetchSet(ac.signal)), timedOut]).then(
       (list) => {
-        if (my === gen) { cache = list; loadedAt = Date.now() } // a late, older load never overwrites a newer one
+        if (my === gen) { cache = list; loadedAt = Date.now(); failedAt = -Infinity } // a late, older load never overwrites a newer one
         return list
+      },
+      (e) => {
+        failedAt = Date.now()
+        throw e
       },
     ).finally(() => {
       clearTimeout(timer)
@@ -85,9 +88,9 @@ export function createRemoteKeys<K extends { type: string }>(
     async keys(refresh = false) {
       const now = Date.now()
       const stale = !cache || now - loadedAt > ttl || (refresh && now - loadedAt > minRefresh)
-      // After any attempt (failed ones too), wait minRefresh before the next, so a dead endpoint is not hammered.
+      // After a failed request, wait minRefresh before the next, so a dead endpoint is not hammered.
       // A request already in flight is shared.
-      if (inflight || (stale && now - triedAt >= minRefresh)) {
+      if (inflight || (stale && now - failedAt >= minRefresh)) {
         try {
           return await load()
         } catch (e) {

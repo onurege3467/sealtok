@@ -355,7 +355,7 @@ app.use(expressAuth(issuerKeys))
 
 - The set is cached for `ttl` seconds (default 300). Concurrent first requests share one fetch.
 - A token signed by a key not in the cache triggers one refetch, at most every `minRefresh` seconds (default 30), so a new key is picked up quickly while forged tokens cannot flood the endpoint.
-- If the endpoint is down or slow (`timeout`, default 5 s), the last good set keeps working, and a failed request is not retried for `minRefresh` seconds.
+- If the endpoint is down or slow (`timeout`, default 5 s), the last good set keeps working, and a failed request is not retried for `minRefresh` seconds. A healthy set is always refetched once `ttl` passes.
 - Only `https://` URLs, and redirects are refused, so nobody on the network can swap the keys. `allowInsecure: true` permits `http://` for local development only.
 - Only public keys are allowed in a set; `toKeySet` and `remoteKeys` both refuse anything else. Publishing an empty set (`toKeySet([])`) withdraws every key: nothing verifies until a new key appears.
 - Options: `ttl`, `minRefresh`, `timeout`, `headers`, `fetch`, `allowInsecure`. `sealtok/web` has the same `remoteKeys` (Ed25519 keys).
@@ -723,6 +723,8 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 | Bad tokens and claim mismatches threw `InvalidTokenError` with code `INVALID_TOKEN` | Still `instanceof InvalidTokenError`, but now the subclasses `MalformedTokenError` (`MALFORMED_TOKEN`) and `ClaimError` (`INVALID_CLAIM`). Update checks on `err.code`. |
 | A custom `RevocationStore` subclass | Gets a default `consume()` that is one-at-a-time inside one process. If several processes share your store, override `consume()` with an atomic check-and-mark (like SQLite's `INSERT OR IGNORE` or Redis `SET NX`), or two servers can both accept the same refresh token. |
 | A refresh token from `createSessions` passed to plain `verify` | Refused with `ClaimError` unless `audience` includes `'sealtok:refresh'` |
+
+If 1.x services verify tokens signed with the same key, give them an `audience` before you start issuing 2.0 sessions: a 1.x `verify` without one does not know to refuse refresh tokens.
 
 New in 2.0: [key lists for rotation](#key-rotation), [public keys shared over HTTP](#sharing-public-keys-between-services), [sessions with refresh tokens](#sessions-and-refresh-tokens), [payload schemas](#checking-the-payload-shape) (Zod, Valibot, ArkType), [`sealtok/web`](#edge-and-browsers) with edge middleware, and [framework middleware](#frameworks).
 

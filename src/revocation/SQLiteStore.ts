@@ -34,6 +34,7 @@ export class SQLiteStore extends RevocationStore {
   constructor(config: SQLiteStoreConfig = {}) {
     super(config)
     this.config = {
+      ...this.config, // keep the base defaults (sessionRevocationTtl…)
       database: './sealtok-revocations.db',
       memory: false,
       ...config,

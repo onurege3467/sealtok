@@ -46,7 +46,7 @@ export class RedisStore extends RevocationStore {
 
   constructor(config: RedisStoreConfig = {}) {
     super(config)
-    this.config = config
+    this.config = { ...this.config, ...config } // keep the base defaults (keyPrefix, sessionRevocationTtl…)
     this.identifierConfig = config.identifierConfig
   }
 

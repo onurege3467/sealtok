@@ -45,12 +45,50 @@ describe('sessions', () => {
 
   it('SQLite cleanup keeps a session revoked after its spent refresh token expires', async () => {
     const store = new SQLiteStore({ memory: true, autoCleanupInterval: 0, expiryGraceSeconds: 0 })
-    const past = Math.floor(Date.now() / 1000) - 10
-    await store.consume('old', past, 'S')
-    await store.revokeSession('S')
+    const t0 = Date.now(), clock = vi.spyOn(Date, 'now').mockReturnValue(t0)
+    await store.consume('old', Math.floor(t0 / 1000) + 60, 'S')   // still valid
+    await store.revokeSession('S')                                // marker links to jti 'old'
+    clock.mockReturnValue(t0 + 3600_000)                          // token expired, session TTL (30 d) not
     await store.cleanup()
     expect(await store.isSessionRevoked('S')).toBe(true)
     await store.disconnect()
+  })
+})
+
+describe('second review', () => {
+  it('SQLite and Redis keep the base defaults', async () => {
+    const { RedisStore } = await import('../src/index.js')
+    const { fakeRedis } = await import('./fake-redis.js')
+    expect(() => createSessions({ key: k, store: new SQLiteStore({ memory: true, autoCleanupInterval: 0 }), refreshTtl: '31d' })).toThrow(TypeError)
+    expect(() => createSessions({ key: k, store: new SQLiteStore({ memory: true, autoCleanupInterval: 0 }), accessTtl: '31d' })).toThrow(TypeError)
+    const client = fakeRedis(); const seen: unknown[] = []
+    const setex = client.setex; client.setex = (key: string, t: unknown, v: string) => (seen.push(t), setex(key, t, v))
+    const redis = new RedisStore({ client, autoCleanupInterval: 0 })
+    await redis.revokeSession('S'); await redis.revokeAllForUser('u')
+    expect(seen.length).toBeGreaterThan(0)
+    for (const t of seen) expect(Number.isInteger(t) && (t as number) > 0).toBe(true)
+    expect(await redis.isSessionRevoked('S')).toBe(true)
+  })
+
+  it('a store failure during consume is not reported as reuse', async () => {
+    class Flaky extends MemoryStore {
+      override consume(jti: string, exp: number, sid?: string) { return (Object.getPrototypeOf(MemoryStore.prototype) as any).consume.call(this, jti, exp, sid) }
+      override async isRevoked(): Promise<boolean> { await new Promise(r => setTimeout(r, 5)); throw new Error('store down') }
+    }
+    const st = new Flaky({ autoCleanupInterval: 0 })
+    const r = await Promise.allSettled([st.consume('j', 2e9), st.consume('j', 2e9)])
+    expect(r.map(x => x.status)).toEqual(['rejected', 'rejected'])
+  })
+
+  it('an expired key set is refetched at ttl even when minRefresh is longer', async () => {
+    const { remoteKeys } = await import('../src/index.js')
+    const pair = await keys.pair(); let calls = 0
+    const rk = remoteKeys('https://x/k', { ttl: 5, minRefresh: 30, fetch: async () => (calls++, { ok: true, status: 200, json: async () => keys.toKeySet([pair.publicKey]) }) })
+    const t0 = Date.now(), clock = vi.spyOn(Date, 'now').mockReturnValue(t0)
+    await rk.keys()
+    clock.mockReturnValue(t0 + 6000)
+    await rk.keys()
+    expect(calls).toBe(2)
   })
 })
 

@@ -167,7 +167,7 @@ export abstract class RevocationStore {
     // A store shared by several processes must override this with an atomic operation of its own.
     const pending = (this.consuming ??= new Map<string, Promise<boolean>>())
     if (pending.has(jti)) {
-      await pending.get(jti)!.catch(() => {})
+      await pending.get(jti)! // a failed attempt consumed nothing: let its error through, not a false "reused"
       return false
     }
     const p = (async () => {

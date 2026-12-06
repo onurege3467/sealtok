@@ -56,9 +56,9 @@ export function createSessions(options: SessionOptions): Sessions {
   const base = { issuer, format }
   const manager = new RevocationManager({ store })
   // A revoked session must stay revoked as long as any of its refresh tokens can still be used
-  const ttlS = (store as unknown as { config?: { sessionRevocationTtl?: number } }).config?.sessionRevocationTtl
-  if (ttlS !== undefined && parseTimeValue(refreshTtl) / 1000 > ttlS) {
-    throw new TypeError(`refreshTtl is longer than the store's sessionRevocationTtl (${ttlS} s): a revoked session could come back`)
+  const ttlS = (store as unknown as { config?: { sessionRevocationTtl?: number } }).config?.sessionRevocationTtl ?? 30 * 86400
+  for (const [name, v] of [['refreshTtl', refreshTtl], ['accessTtl', accessTtl]] as const) {
+    if (parseTimeValue(v) / 1000 > ttlS) throw new TypeError(`${name} is longer than the store's sessionRevocationTtl (${ttlS} s): a revoked session could come back`)
   }
 
   async function pair(data: Record<string, unknown>, sid: string, subject?: string): Promise<TokenPair> {
