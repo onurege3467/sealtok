@@ -70,4 +70,4 @@ export {
 export { createSessions, type Sessions, type SessionOptions, type TokenPair } from './sessions.js'
 
 
-export const VERSION = 'undefined'
+export const VERSION = '2.0.0'
