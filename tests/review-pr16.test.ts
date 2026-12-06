@@ -170,3 +170,14 @@ describe('fourth review', () => {
     expect(await a.refresh(p.refresh)).toHaveProperty('access')
   })
 })
+
+describe('fifth review', () => {
+  it('refresh checks the same composite key as the access token (audience included)', async () => {
+    const store = new MemoryStore({ autoCleanupInterval: 0, identifierConfig: { compositeKey: { fields: ['aud', 'data.tenant'], separator: ':' } } })
+    const s = createSessions({ key: k, store, audience: 'api' })
+    const p = await s.issue({ tenant: 't1' })
+    await store.revokeByCompositeKey('api:t1', { aud: 'api', 'data.tenant': 't1' }, Math.floor(Date.now() / 1000) + 3600, 'tenant blocked') // composite only, not the session
+    await expect(s.verify(p.access)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
+    await expect(s.refresh(p.refresh)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
+  })
+})

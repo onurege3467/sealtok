@@ -85,7 +85,8 @@ export function createSessions(options: SessionOptions): Sessions {
       const { jti, exp, sub } = t.payload
       // The same user / composite / session checks an access token of this session would get (revokeAllForUser ends refreshes too).
       // The refresh jti is left out: a spent one is reuse, handled below.
-      const shadow = { ...t, payload: { ...t.payload, jti: undefined, data: { ...d, sid } } } as DecodedToken
+      // Shaped like this session's access tokens (their audience, not the refresh one), so composite keys match
+      const shadow = { ...t, payload: { ...t.payload, jti: undefined, aud: audience, data: { ...d, sid } } } as DecodedToken
       const idConfig = (store as unknown as { identifierConfig?: IdentifierConfig }).identifierConfig
       const ensureLive = async (): Promise<void> => {
         if ((await store.isSessionRevoked(sid)) || (await manager.checkRevoked(shadow, idConfig))) {
