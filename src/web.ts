@@ -7,7 +7,7 @@
 import {
   SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError, AlgorithmMismatchError,
 } from './errors.js'
-import type { Algorithm, TimeValue, TokenHeader, TokenPayload } from './types/claims.js'
+import { REFRESH_AUDIENCE, isRefresh, type Algorithm, type TimeValue, type TokenHeader, type TokenPayload } from './types/claims.js'
 
 import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
 export type { KeyProvider, KeySetOptions } from './keyset-core.js'
@@ -20,7 +20,7 @@ export { SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError
 
 const subtle = globalThis.crypto.subtle
 const enc = new TextEncoder()
-const dec = new TextDecoder('utf-8', { fatal: true })
+const dec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }) // keep a leading U+FEFF, as Node does
 const MAX_TOKEN = 256 * 1024
 const ED_PKCS8 = Uint8Array.from([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20])
 const PREFIX = { secret: 'stk_sk_', private: 'stk_ed_sk_', public: 'stk_ed_pk_' } as const
@@ -58,6 +58,8 @@ export interface VerifyOptions {
 export interface DecodedToken<T = Record<string, unknown>> {
   header: TokenHeader
   payload: TokenPayload<T>
+  /** Second token segment, as in Node: the signature, or iv | ciphertext | tag for secret keys */
+  signature: Uint8Array
 }
 
 // ---- keys -------------------------------------------------------------
@@ -66,8 +68,9 @@ const CK = new WeakMap<object, CryptoKey>()
 const RAW = new WeakMap<object, Uint8Array>()
 
 function make<T extends AnyKey>(fields: Omit<T, 'bytes'>, bytes: Uint8Array): T {
-  const k = Object.defineProperty({ ...fields }, 'bytes', { get: () => bytes.slice(), enumerable: true }) as T
-  RAW.set(k, bytes.slice())
+  const own = new Uint8Array(bytes) // a real copy: Buffer.slice() would share the caller's memory
+  const k = Object.defineProperty({ ...fields }, 'bytes', { get: () => new Uint8Array(own), enumerable: true }) as T
+  RAW.set(k, own)
   return Object.freeze(k)
 }
 
@@ -126,7 +129,7 @@ export const keys = {
 
   /** JSON body for a key set endpoint (public keys only, newest first) */
   toKeySet(list: readonly PublicKey[]): { keys: string[] } {
-    if (!list.length || list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only')
+    if (list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only') // [] withdraws every key
     return { keys: list.map((k) => keys.export(k)) }
   },
 
@@ -177,6 +180,7 @@ function num(marker: number, v: number): Uint8Array {
   const b = new Uint8Array(7)
   b[0] = marker
   new DataView(b.buffer).setUint16(1, 4)
+  if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) throw new Error('Timestamp out of range') // as Node's writer
   new DataView(b.buffer).setUint32(3, v)
   return b
 }
@@ -326,6 +330,9 @@ async function verifyOne<T>(token: string, key: VerifyingKey, o: VerifyOptions):
     const iss = Array.isArray(o.issuer) ? o.issuer : [o.issuer]
     if (!payload.iss || !iss.includes(payload.iss)) throw new ClaimError('iss', 'Invalid issuer')
   }
+  if (isRefresh(payload.aud) && !(o.audience && ([] as string[]).concat(o.audience).includes(REFRESH_AUDIENCE))) {
+    throw new ClaimError('aud', 'Refresh token used where an access token is expected')
+  }
   if (o.audience) {
     const want = Array.isArray(o.audience) ? o.audience : [o.audience]
     const got = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
@@ -335,11 +342,11 @@ async function verifyOne<T>(token: string, key: VerifyingKey, o: VerifyOptions):
   if (payload.exp === undefined && o.requireExpiration !== false) throw new ClaimError('exp', 'Token has no expiration')
   if (payload.exp !== undefined && now > payload.exp + tol) throw new TokenExpiredError(new Date(payload.exp * 1000))
   if (payload.nbf !== undefined && now < payload.nbf - tol) throw new TokenNotBeforeError(new Date(payload.nbf * 1000))
-  if (o.maxAge && payload.iat) {
+  if (o.maxAge !== undefined && payload.iat) {
     const end = payload.iat + seconds(o.maxAge)
     if (now > end) throw new TokenExpiredError(new Date(end * 1000))
   }
-  return { header, payload: payload as TokenPayload<T> }
+  return { header, payload: payload as TokenPayload<T>, signature: p2 }
 }
 
 const WRONG_KEY = new Set(['INVALID_SIGNATURE', 'ALGORITHM_MISMATCH'])
@@ -350,7 +357,7 @@ export async function verify<S extends StandardSchemaV1>(token: string, key: Ver
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: VerifyOptions & { complete?: false }): Promise<T>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: VerifyOptions & { complete: true }): Promise<DecodedToken<T>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: VerifyOptions = {}): Promise<T | DecodedToken<T>> {
-  if (isProvider(key)) return withProvider(key, (ks) => verify<T>(token, ks, options as VerifyOptions & { complete: true }), (e) => e instanceof SealtokError && WRONG_KEY.has(e.code))
+  if (isProvider(key)) return withProvider(key, (ks) => (ks.length ? verify<T>(token, ks, options as VerifyOptions & { complete: true }) : Promise.reject(new InvalidSignatureError())), (e) => e instanceof SealtokError && WRONG_KEY.has(e.code))
   const list: readonly VerifyingKey[] = Array.isArray(key) ? key : [key as VerifyingKey]
   if (!list.length) throw new TypeError('verify() needs at least one key')
   for (let i = 0; ; i++) {
@@ -372,7 +379,7 @@ export function inspect<T = Record<string, unknown>>(token: string): DecodedToke
   if (p1.length < 3) throw new MalformedTokenError('Invalid token header')
   if (decodeHeader(p1).purpose === 'local') throw new InvalidTokenError('Cannot decode encrypted tokens without the decryption key')
   try {
-    return decodeBody(p1.subarray(3)) as DecodedToken<T>
+    return { ...decodeBody(p1.subarray(3)), signature: b64d(parts[1]!) } as DecodedToken<T>
   } catch (e) {
     throw new MalformedTokenError(`Token decode failed: ${(e as Error).message}`)
   }

@@ -7,8 +7,13 @@ import { randomUUID } from 'node:crypto'
 import { sign, verify, keys, type SigningKey, type VerifyingKeys, type SignOptions } from './sealtok.js'
 import { TokenRevokedError, TokenReusedError, type TimeValue } from './types/index.js'
 import type { RevocationStore } from './revocation/types.js'
+import { REFRESH_AUDIENCE } from './types/claims.js'
+import { RevocationManager } from './revocation/RevocationManager.js'
+import { parseTimeValue } from './utils/index.js'
+import type { DecodedToken, IdentifierConfig } from './types/index.js'
 
-const REFRESH_AUD = 'sealtok:refresh'
+const REFRESH_AUD = REFRESH_AUDIENCE
+const SESSION_FIELDS = ['sid', 'sessionId', 'session_id', 'session']
 
 export interface SessionOptions {
   /** Signs both tokens */
@@ -49,6 +54,12 @@ export function createSessions(options: SessionOptions): Sessions {
   if (!store) throw new TypeError('createSessions() needs a revocation store')
   const vk: VerifyingKeys = options.verifyKey ?? (key.type === 'private' ? keys.publicOf(key) : key)
   const base = { issuer, format }
+  const manager = new RevocationManager({ store })
+  // A revoked session must stay revoked as long as any of its refresh tokens can still be used
+  const ttlS = (store as unknown as { config?: { sessionRevocationTtl?: number } }).config?.sessionRevocationTtl
+  if (ttlS !== undefined && parseTimeValue(refreshTtl) / 1000 > ttlS) {
+    throw new TypeError(`refreshTtl is longer than the store's sessionRevocationTtl (${ttlS} s): a revoked session could come back`)
+  }
 
   async function pair(data: Record<string, unknown>, sid: string, subject?: string): Promise<TokenPair> {
     const [access, refresh] = await Promise.all([
@@ -59,7 +70,10 @@ export function createSessions(options: SessionOptions): Sessions {
   }
 
   return {
-    issue(payload, opts = {}) {
+    async issue(payload, opts = {}) {
+      // These names are read as the session id by revocation checks; only the managed `sid` may set it
+      const clash = SESSION_FIELDS.find((f) => payload && f in payload)
+      if (clash) throw new TypeError(`issue(): payload field "${clash}" is reserved for the session id; use options.sessionId`)
       return pair(payload, opts.sessionId ?? randomUUID(), opts.subject)
     },
 
@@ -68,6 +82,12 @@ export function createSessions(options: SessionOptions): Sessions {
       const { sid, d } = t.payload.data!
       const { jti, exp, sub } = t.payload
       if (await store.isSessionRevoked(sid)) throw new TokenRevokedError(jti!, new Date(), 'session revoked', 'session')
+      // The same user / composite checks an access token of this session would get (revokeAllForUser ends refreshes too).
+      // The refresh jti is left out: a spent one is reuse, handled below.
+      const shadow = { ...t, payload: { ...t.payload, jti: undefined, data: { ...d, sid } } } as DecodedToken
+      if (await manager.checkRevoked(shadow, (store as unknown as { identifierConfig?: IdentifierConfig }).identifierConfig)) {
+        throw new TokenRevokedError(jti!, new Date(), 'user or session revoked')
+      }
       if (!(await store.consume(jti!, exp!, sid))) {
         await store.revokeSession(sid, 'refresh token reused')
         throw new TokenReusedError(sid)
@@ -79,6 +99,8 @@ export function createSessions(options: SessionOptions): Sessions {
       const t = await verify<T & { sid: string }>(token, vk, { issuer, audience, complete: true, revocationStore: store })
       const aud = t.payload.aud
       if (aud === REFRESH_AUD || (Array.isArray(aud) && aud.includes(REFRESH_AUD))) throw new TokenRevokedError(t.payload.jti!, new Date(), 'refresh token used as access token')
+      // Check the managed sid directly, whatever identifier paths the store is configured with
+      if (await store.isSessionRevoked(t.payload.data!.sid)) throw new TokenRevokedError(t.payload.jti!, new Date(), 'session revoked', 'session')
       return t.payload.data!
     },
 

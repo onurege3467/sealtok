@@ -6,10 +6,14 @@
 export interface KeySetOptions {
   /** How long a fetched set is reused, in seconds (default 300) */
   ttl?: number
-  /** A token signed by an unknown key triggers one refetch, at most this often, in seconds (default 30) */
+  /** Fetch again at most this often, in seconds, for unknown keys and after a failed request (default 30) */
   minRefresh?: number
+  /** Give up on a request after this many seconds and keep the last good set (default 5) */
+  timeout?: number
+  /** Allow http:// URLs. Only for local development: anyone on the network could swap the keys. */
+  allowInsecure?: boolean
   /** fetch implementation (default globalThis.fetch) */
-  fetch?: (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
+  fetch?: (url: string, init: { headers: Record<string, string>; redirect: 'error'; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
   /** Extra request headers, such as an API key */
   headers?: Record<string, string>
 }
@@ -26,7 +30,8 @@ export const isProvider = (k: unknown): k is KeyProvider<unknown> =>
 
 export function parseKeySet(body: unknown): string[] {
   const list = (body as { keys?: unknown })?.keys
-  if (!Array.isArray(list) || !list.length || list.some((s) => typeof s !== 'string')) throw new TypeError('Key set must be { "keys": [string, ...] }')
+  // An empty list is valid: the issuer withdrew every key, so nothing verifies
+  if (!Array.isArray(list) || list.some((s) => typeof s !== 'string')) throw new TypeError('Key set must be { "keys": [string, ...] }')
   return list as string[]
 }
 
@@ -35,30 +40,54 @@ export function createRemoteKeys<K extends { type: string }>(
   importKey: (s: string) => K | Promise<K>,
   o: KeySetOptions = {},
 ): KeyProvider<K> {
-  const ttl = (o.ttl ?? 300) * 1000, minRefresh = (o.minRefresh ?? 30) * 1000
+  const proto = new URL(url).protocol
+  if (proto !== 'https:' && !(proto === 'http:' && o.allowInsecure)) {
+    throw new TypeError(`remoteKeys() needs an https:// URL (got ${proto}); pass allowInsecure: true only for local development`)
+  }
+  const ttl = (o.ttl ?? 300) * 1000, minRefresh = (o.minRefresh ?? 30) * 1000, timeout = (o.timeout ?? 5) * 1000
   const doFetch = o.fetch ?? (globalThis.fetch as unknown as NonNullable<KeySetOptions['fetch']>)
-  let cache: readonly K[] | undefined, at = 0, inflight: Promise<readonly K[]> | undefined
+  let cache: readonly K[] | undefined, loadedAt = 0, triedAt = -Infinity, inflight: Promise<readonly K[]> | undefined, gen = 0
 
-  const load = (): Promise<readonly K[]> =>
-    (inflight ??= (async () => {
-      try {
-        const res = await doFetch(url, { headers: { accept: 'application/json', ...o.headers } })
-        if (!res.ok) throw new Error(`Key set request failed: HTTP ${res.status}`)
-        const list = await Promise.all(parseKeySet(await res.json()).map(importKey))
-        if (list.some((k) => k.type !== 'public')) throw new TypeError('A key set may only hold public keys')
-        cache = list
-        at = Date.now()
+  async function fetchSet(signal: AbortSignal): Promise<readonly K[]> {
+    // redirect: 'error' stops an https URL from being redirected somewhere else, http included
+    const res = await doFetch(url, { headers: { accept: 'application/json', ...o.headers }, redirect: 'error', signal })
+    if (!res.ok) throw new Error(`Key set request failed: HTTP ${res.status}`)
+    const list = await Promise.all(parseKeySet(await res.json()).map(importKey))
+    if (list.some((k) => k.type !== 'public')) throw new TypeError('A key set may only hold public keys')
+    return list
+  }
+
+  function load(): Promise<readonly K[]> {
+    if (inflight) return inflight
+    const my = ++gen
+    triedAt = Date.now()
+    const ac = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<never>((_, rej) => {
+      timer = setTimeout(() => { ac.abort(); rej(new Error(`Key set request timed out after ${timeout / 1000} s`)) }, timeout)
+    })
+    // Promise.resolve().then: a fetch that throws synchronously still goes through the cleanup below
+    const p = Promise.race([Promise.resolve().then(() => fetchSet(ac.signal)), timedOut]).then(
+      (list) => {
+        if (my === gen) { cache = list; loadedAt = Date.now() } // a late, older load never overwrites a newer one
         return list
-      } finally {
-        inflight = undefined
-      }
-    })())
+      },
+    ).finally(() => {
+      clearTimeout(timer)
+      if (inflight === p) inflight = undefined
+    })
+    inflight = p
+    return p
+  }
 
   return {
     kind: 'provider',
     async keys(refresh = false) {
-      const age = Date.now() - at
-      if (!cache || age > ttl || (refresh && age > minRefresh)) {
+      const now = Date.now()
+      const stale = !cache || now - loadedAt > ttl || (refresh && now - loadedAt > minRefresh)
+      // After any attempt (failed ones too), wait minRefresh before the next, so a dead endpoint is not hammered.
+      // A request already in flight is shared.
+      if (inflight || (stale && now - triedAt >= minRefresh)) {
         try {
           return await load()
         } catch (e) {
@@ -66,11 +95,11 @@ export function createRemoteKeys<K extends { type: string }>(
           throw e
         }
       }
+      if (!cache) throw new Error('Key set unavailable; retrying after minRefresh')
       return cache
     },
   }
 }
-
 /** Run verify with a provider: on a wrong-key error, refetch once and retry if the set changed */
 export async function withProvider<K, R>(p: KeyProvider<K>, run: (keys: readonly K[]) => Promise<R>, wrongKey: (e: unknown) => boolean): Promise<R> {
   const ks = await p.keys()

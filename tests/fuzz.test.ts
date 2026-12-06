@@ -51,7 +51,11 @@ describe('fuzz', () => {
       const key = which ? ed.publicKey : secret
       // A change in the unused low bits of the last base64 char decodes to the same bytes; anything else must fail
       const ok = await verify(bad, key).then(() => true, e => { if (!isSealtok(e)) throw e; return false })
-      if (ok) expect(Buffer.from(bad.split('.')[which ? 1 : 1]!, 'base64url')).toEqual(Buffer.from(t.split('.')[1]!, 'base64url'))
+      if (ok) {
+        // Only unused low bits of a segment's last base64 char may differ: both segments must decode to the same bytes
+        const seg = (x: string) => x.split('.').map(p => Buffer.from(p, 'base64url'))
+        expect(seg(bad)).toEqual(seg(t))
+      }
     }), { numRuns: 1000 })
   })
 

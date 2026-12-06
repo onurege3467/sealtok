@@ -9,7 +9,7 @@ export type AuthOptions<T = Record<string, unknown>, V = Record<string, unknown>
 
 /** Options shared by every adapter */
 export interface AuthExtras<T> {
-  /** Also read the token from this cookie when there is no Authorization header */
+  /** Also read the token from this cookie when the request has no Bearer token */
   cookie?: string
   /** Custom token source; replaces the header and cookie lookup */
   getToken?: (headers: HeaderReader) => string | undefined
@@ -36,7 +36,8 @@ export class AuthError extends Error {
   }
   /** Value for the WWW-Authenticate response header */
   get challenge(): string {
-    return this.code ? `Bearer error="${this.code}", error_description="${this.message.replace(/"/g, "'")}"` : 'Bearer'
+    // RFC 6750 limits error_description to %x20-21 / %x23-5B / %x5D-7E; anything else (non-ASCII, newlines from a schema message) is dropped
+    return this.code ? `Bearer error="${this.code}", error_description="${this.message.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, '')}"` : 'Bearer'
   }
   get body(): { error: string; message: string } {
     return { error: this.code ?? 'unauthorized', message: this.message }
@@ -121,7 +122,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
 
 
   function nodeHeaders(h: Record<string, string | string[] | undefined>): HeaderReader {
-    return (name) => { const v = h[name]; return Array.isArray(v) ? v[0] : v }
+    return (name) => { const v = h[name.toLowerCase()]; return Array.isArray(v) ? v[0] : v }
   }
 
   /** Express middleware: `app.use(expressAuth(key))`; the payload is at `req.auth` */

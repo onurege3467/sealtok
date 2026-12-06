@@ -27,6 +27,7 @@ import { Config } from '../config/index.js'
 import { Encoder, BinaryFormat } from '../formats/index.js'
 import { RevocationManager } from '../revocation/RevocationManager.js'
 import { CryptoEngine, AES256GCM } from '../algorithms/index.js'
+import { REFRESH_AUDIENCE, isRefresh } from './../types/claims.js'
 import { base64UrlEncode, base64UrlDecode, getCurrentTimestamp } from '../utils/index.js'
 import { IdentifierExtractor } from '../revocation/IdentifierExtractor.js'
 
@@ -141,6 +142,7 @@ export class Token {
       if (CryptoEngine.isLocal(tokenAlgorithm)) {
         if (part1.length !== HEADER_LEN) throw new MalformedTokenError('Invalid token header')
         const secret = resolveSecret(options.secret)
+        if (part2.length < 28) throw new MalformedTokenError('Ciphertext too short') // iv 12 + tag 16
         try {
           body = AES256GCM.decryptSync(part2, secret, headerBytes)
         } catch {
@@ -167,6 +169,11 @@ export class Token {
         }
       }
       
+      // A sessions refresh token is accepted only by a verifier that asks for its audience
+      if (isRefresh(payload.aud) && !(options.audience && ([] as string[]).concat(options.audience).includes(REFRESH_AUDIENCE))) {
+        throw new ClaimError('aud', 'Refresh token used where an access token is expected')
+      }
+
       // Validate audience if specified
       if (options.audience) {
         const audiences = Array.isArray(options.audience) ? options.audience : [options.audience]
@@ -199,7 +206,7 @@ export class Token {
       }
       
       // Validate max age if specified
-      if (options.maxAge && payload.iat) {
+      if (options.maxAge !== undefined && payload.iat) {
         const maxAgeSeconds = Config.parseTime(options.maxAge) / 1000
         const now = getCurrentTimestamp()
         if (now > payload.iat + maxAgeSeconds) {

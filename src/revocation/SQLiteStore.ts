@@ -340,13 +340,9 @@ export class SQLiteStore extends RevocationStore {
     `)
     const tokensResult = tokensStmt.run(now)
 
-    const sessionsStmt = this.q(`
-      DELETE FROM revoked_sessions 
-      WHERE jti NOT IN (
-        SELECT jti FROM revoked_tokens WHERE exp >= ?
-      ) AND jti IS NOT NULL
-    `)
-    const sessionsResult = sessionsStmt.run(now)
+    // Session markers are NOT tied to a token's expiry: they live for sessionRevocationTtl (below),
+    // so a revoked session stays revoked while any of its other tokens may still be valid
+    const sessionsResult = { changes: 0 }
 
     // User and session revocations expire after sessionRevocationTtl
     const ttl = this.ttlCutoff()

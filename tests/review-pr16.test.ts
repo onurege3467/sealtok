@@ -1,0 +1,92 @@
+// Regressions for the CodeRabbit review of PR #16
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { sign, verify, keys, createSessions, MemoryStore, SQLiteStore, RevocationManager } from '../src/index.js'
+import { authenticate } from '../src/middleware.js'
+import * as web from '../src/web.js'
+
+afterEach(() => { vi.restoreAllMocks() })
+const k = keys.secret()
+
+describe('sessions', () => {
+  it('revokeAllForUser also stops refreshes', async () => {
+    const store = new MemoryStore({ autoCleanupInterval: 0 })
+    const s = createSessions({ key: k, store })
+    const p = await s.issue({ userId: 'u1' }, { subject: 'u1' })
+    await new RevocationManager({ store }).revokeUser('u1')
+    await expect(s.refresh(p.refresh)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
+  })
+
+  it('payload cannot carry its own session id', async () => {
+    const s = createSessions({ key: k, store: new MemoryStore({ autoCleanupInterval: 0 }) })
+    for (const f of ['sid', 'sessionId', 'session_id', 'session']) await expect(s.issue({ [f]: 'other' })).rejects.toThrow(TypeError)
+  })
+
+  it('refresh tokens are refused by plain verify and the middleware', async () => {
+    const s = createSessions({ key: k, store: new MemoryStore({ autoCleanupInterval: 0 }) })
+    const { refresh } = await s.issue({ u: 1 })
+    await expect(verify(refresh, k)).rejects.toMatchObject({ code: 'INVALID_CLAIM' })
+    await expect(authenticate(n => (n === 'authorization' ? `Bearer ${refresh}` : undefined), k)).rejects.toMatchObject({ status: 401 })
+    await expect(web.verify(refresh, await web.keys.import(keys.export(k)) as web.SecretKey)).rejects.toMatchObject({ code: 'INVALID_CLAIM' })
+  })
+
+  it('refreshTtl longer than the store remembers revocations is refused', () => {
+    expect(() => createSessions({ key: k, store: new MemoryStore({ autoCleanupInterval: 0, sessionRevocationTtl: 3600 }), refreshTtl: '2h' })).toThrow(TypeError)
+  })
+
+  it('custom store with the default consume: concurrent redemption has one winner', async () => {
+    class Slow extends MemoryStore {
+      override consume(jti: string, exp: number, sid?: string) { return (Object.getPrototypeOf(MemoryStore.prototype) as any).consume.call(this, jti, exp, sid) }
+      override async isRevoked(jti: string) { await new Promise(r => setTimeout(r, 5)); return super.isRevoked(jti) }
+    }
+    const store = new Slow({ autoCleanupInterval: 0 })
+    const r = await Promise.all([store.consume('j', 2e9), store.consume('j', 2e9), store.consume('j', 2e9)])
+    expect(r.filter(Boolean)).toHaveLength(1)
+  })
+
+  it('SQLite cleanup keeps a session revoked after its spent refresh token expires', async () => {
+    const store = new SQLiteStore({ memory: true, autoCleanupInterval: 0, expiryGraceSeconds: 0 })
+    const past = Math.floor(Date.now() / 1000) - 10
+    await store.consume('old', past, 'S')
+    await store.revokeSession('S')
+    await store.cleanup()
+    expect(await store.isSessionRevoked('S')).toBe(true)
+    await store.disconnect()
+  })
+})
+
+describe('verify', () => {
+  it('maxAge: 0 is a real limit', async () => {
+    const t = await sign({}, k)
+    const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + 2000)
+    await expect(verify(t, k, { maxAge: 0 })).rejects.toMatchObject({ code: 'TOKEN_EXPIRED' })
+  })
+  it('too-short ciphertext is malformed, not a bad signature', async () => {
+    await expect(verify('AgEB.', k)).rejects.toMatchObject({ code: 'MALFORMED_TOKEN' })
+    await expect(verify('AgEB.AAAA', k)).rejects.toMatchObject({ code: 'MALFORMED_TOKEN' })
+  })
+})
+
+describe('web', () => {
+  it('keeps a leading BOM in claims, like Node', async () => {
+    const wk = await web.keys.import(keys.export(k)) as web.SecretKey
+    const t = await sign({}, k, { audience: '﻿api' })
+    await expect(web.verify(t, wk, { audience: 'api' })).rejects.toMatchObject({ code: 'INVALID_CLAIM' })
+    expect((await web.verify(t, wk, { audience: '﻿api', complete: true })).payload.aud).toBe('﻿api')
+  })
+  it('refuses timestamps outside 32 bits instead of wrapping', async () => {
+    await expect(web.sign({}, await web.keys.secret(), { expiresIn: -2_000_000_000 })).rejects.toThrow('range')
+  })
+  it('owns its key bytes', async () => {
+    const buf = Buffer.alloc(32, 7)
+    const wk = await web.keys.secret(buf)
+    const before = web.keys.export(wk)
+    buf.fill(0)
+    expect(web.keys.export(wk)).toBe(before)
+  })
+  it('complete results carry the signature segment', async () => {
+    const p = await web.keys.pair()
+    const t = await web.sign({}, p.privateKey)
+    const d = await web.verify(t, p.publicKey, { complete: true })
+    expect(Buffer.from(d.signature).toString('base64url')).toBe(t.split('.')[1])
+  })
+})

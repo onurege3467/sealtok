@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
@@ -21,7 +22,7 @@ export default defineConfig({
     alias: {
       '@': './src',
       // sealtok/middleware imports the package by name; tests use the source
-      sealtok: new URL('./src/index.ts', import.meta.url).pathname,
+      sealtok: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
     },
   },
 })

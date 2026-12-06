@@ -118,8 +118,9 @@ describe('core helpers', () => {
   it('authenticate rethrows configuration errors instead of answering 401', async () => {
     await expect(authenticate(h({ authorization: `Bearer ${good}` }), {} as any)).rejects.toThrow(TypeError)
   })
-  it('AuthError challenge escapes quotes', () => {
-    expect(new AuthError('a "b"', 'invalid_token').challenge).toBe(`Bearer error="invalid_token", error_description="a 'b'"`)
+  it('AuthError challenge keeps only RFC 6750 characters (header stays valid)', () => {
+    expect(new AuthError('a "b"\\c\nd 必須', 'invalid_token').challenge).toBe(`Bearer error="invalid_token", error_description="a bcd "`)
+    expect(new AuthError('x 必須', 'invalid_token').body.message).toBe('x 必須') // full text stays in the body
   })
 })
 

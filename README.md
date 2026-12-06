@@ -322,7 +322,7 @@ The token is read from `Authorization: Bearer <token>`, then from a cookie if yo
 
 | Option | Default | Effect |
 |---|---|---|
-| `cookie` | none | Also read the token from this cookie. The header wins when both are present. |
+| `cookie` | none | Also read the token from this cookie when the request has no Bearer token. A Bearer token wins when both are present. |
 | `optional` | `false` | Let requests without a token through with `auth` undefined. A bad token still gets `401`. |
 | `property` | `'auth'` | Where the payload is stored (`req.user`, `ctx.state.user`, `c.get('user')`, …). |
 | `authorize` | none | `(auth) => boolean \| Promise<boolean>`, run after the token is verified, for roles or ownership. `false` answers `403 insufficient_scope`; an exception is passed on as a server error. |
@@ -355,9 +355,10 @@ app.use(expressAuth(issuerKeys))
 
 - The set is cached for `ttl` seconds (default 300). Concurrent first requests share one fetch.
 - A token signed by a key not in the cache triggers one refetch, at most every `minRefresh` seconds (default 30), so a new key is picked up quickly while forged tokens cannot flood the endpoint.
-- If the endpoint is down, the last good set keeps working.
-- Only public keys are allowed in a set; `toKeySet` and `remoteKeys` both refuse anything else.
-- Options: `ttl`, `minRefresh`, `headers`, `fetch`. `sealtok/web` has the same `remoteKeys` (Ed25519 keys).
+- If the endpoint is down or slow (`timeout`, default 5 s), the last good set keeps working, and a failed request is not retried for `minRefresh` seconds.
+- Only `https://` URLs, and redirects are refused, so nobody on the network can swap the keys. `allowInsecure: true` permits `http://` for local development only.
+- Only public keys are allowed in a set; `toKeySet` and `remoteKeys` both refuse anything else. Publishing an empty set (`toKeySet([])`) withdraws every key: nothing verifies until a new key appears.
+- Options: `ttl`, `minRefresh`, `timeout`, `headers`, `fetch`, `allowInsecure`. `sealtok/web` has the same `remoteKeys` (Ed25519 keys).
 
 ## Edge and browsers
 
@@ -500,7 +501,9 @@ await sessions.revoke(sessionId)                    // log this session out ever
 
 - **Each refresh token works once.** `refresh()` marks it used in the store with one atomic step (`INSERT OR IGNORE` in SQLite, `SET NX` in Redis), so two requests racing with the same token cannot both win.
 - **Reuse means theft.** If a spent refresh token comes back, `refresh()` throws `TokenReusedError` (`TOKEN_REUSED`) and revokes the whole session: the attacker and the real user are both logged out, and the user signs in again.
-- **Tokens cannot be swapped.** Refresh tokens carry their own audience, so one is never accepted as an access token, and the other way round.
+- **Tokens cannot be swapped.** Refresh tokens carry their own audience. `verify` and the middleware refuse them unless you ask for that audience, so a refresh token never works as an access token, and the other way round.
+- **Revoking a user ends their refreshes too.** `revokeAllForUser` (and composite revocations) are checked on refresh, not only on access tokens.
+- `sid` is managed for you: a payload with `sid`, `sessionId`, `session_id` or `session` is refused by `issue()`. `refreshTtl` may not exceed the store's `sessionRevocationTtl` (30 days by default), so a revoked session cannot outlive its marker.
 - Access tokens carry `sid`, so the normal revocation check (`verify(token, key, { revocationStore })`, or the middleware) also sees a revoked session.
 - `verifyKey` takes a key list for [rotation](#key-rotation). With an Ed25519 or ML-DSA key, the public key is used to verify by default.
 
@@ -718,7 +721,8 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 | `performance.useBufferPool`, `performance.cacheValidations` | Removed (they had no effect since 1.1) |
 | `import { AES256GCM, Ed25519, MLDSA65 } from 'sealtok'` | `from 'sealtok/advanced'` |
 | Bad tokens and claim mismatches threw `InvalidTokenError` with code `INVALID_TOKEN` | Still `instanceof InvalidTokenError`, but now the subclasses `MalformedTokenError` (`MALFORMED_TOKEN`) and `ClaimError` (`INVALID_CLAIM`). Update checks on `err.code`. |
-| A custom `RevocationStore` subclass | Gets a default `consume()`; override it with an atomic version if your store is shared between processes |
+| A custom `RevocationStore` subclass | Gets a default `consume()` that is one-at-a-time inside one process. If several processes share your store, override `consume()` with an atomic check-and-mark (like SQLite's `INSERT OR IGNORE` or Redis `SET NX`), or two servers can both accept the same refresh token. |
+| A refresh token from `createSessions` passed to plain `verify` | Refused with `ClaimError` unless `audience` includes `'sealtok:refresh'` |
 
 New in 2.0: [key lists for rotation](#key-rotation), [public keys shared over HTTP](#sharing-public-keys-between-services), [sessions with refresh tokens](#sessions-and-refresh-tokens), [payload schemas](#checking-the-payload-shape) (Zod, Valibot, ArkType), [`sealtok/web`](#edge-and-browsers) with edge middleware, and [framework middleware](#frameworks).
 

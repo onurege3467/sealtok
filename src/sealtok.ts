@@ -15,7 +15,7 @@ import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
 import { settings } from './algorithms/pool.js'
 import type { Algorithm, DecodedToken, TimeValue, TokenFormat, VerifyOptions } from './types/index.js'
-import { SealtokError } from './types/index.js'
+import { SealtokError, InvalidSignatureError } from './types/index.js'
 import { applySchema, type StandardSchemaV1, type InferOutput } from './schema.js'
 export { SchemaError, type StandardSchemaV1, type InferOutput } from './schema.js'
 import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
@@ -140,9 +140,9 @@ export const keys = {
     return p + base64UrlEncode(rawBytes(key))
   },
 
-  /** JSON body for a key set endpoint: serve it at a URL and point remoteKeys() at it. Public keys only, newest first. */
+  /** JSON body for a key set endpoint: serve it at a URL and point remoteKeys() at it. Public keys only, newest first; an empty list withdraws every key. */
   toKeySet(list: readonly PublicKey[]): { keys: string[] } {
-    if (!list.length || list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only')
+    if (list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only') // [] withdraws every key
     return { keys: list.map((k) => keys.export(k)) }
   },
 
@@ -227,7 +227,7 @@ export async function verify<S extends StandardSchemaV1>(token: string, key: Ver
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
-  if (isProvider(key)) return withProvider(key, (ks) => verify<T>(token, ks, options as SealtokVerifyOptions & { complete: true }), wrongKey)
+  if (isProvider(key)) return withProvider(key, (ks) => (ks.length ? verify<T>(token, ks, options as SealtokVerifyOptions & { complete: true }) : Promise.reject(new InvalidSignatureError())), wrongKey)
   const { complete, ...rest } = options
   let decoded: DecodedToken<T>
   if (Array.isArray(key)) {

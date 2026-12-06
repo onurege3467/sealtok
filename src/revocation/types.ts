@@ -163,10 +163,26 @@ export abstract class RevocationStore {
    * Used for refresh-token rotation; stores override this with an atomic version.
    */
   async consume(jti: string, exp: number, sessionId?: string): Promise<boolean> {
-    if (await this.isRevoked(jti)) return false
-    await this.revoke({ jti, exp, sessionId, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
-    return true
+    // Serialize calls for the same jti in this process, so two overlapping refreshes cannot both win.
+    // A store shared by several processes must override this with an atomic operation of its own.
+    const pending = (this.consuming ??= new Map<string, Promise<boolean>>())
+    if (pending.has(jti)) {
+      await pending.get(jti)!.catch(() => {})
+      return false
+    }
+    const p = (async () => {
+      if (await this.isRevoked(jti)) return false
+      await this.revoke({ jti, exp, sessionId, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
+      return true
+    })()
+    pending.set(jti, p)
+    try {
+      return await p
+    } finally {
+      pending.delete(jti)
+    }
   }
+  private consuming?: Map<string, Promise<boolean>>
 
   /**
    * Manual cleanup of expired entries
