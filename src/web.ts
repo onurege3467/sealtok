@@ -32,7 +32,8 @@ export interface SignOptions {
   issuer?: string
   audience?: string | string[]
   subject?: string
-  jti?: string | (() => string)
+  /** Token id; a random UUID by default. `false` leaves it out. */
+  jti?: string | (() => string) | false
 }
 
 export interface VerifyOptions {
@@ -251,7 +252,7 @@ export async function sign<T extends Record<string, unknown>>(data: T, key: Sign
   p.iat = Math.floor(now / 1000)
   if (options.notBefore) p.nbf = Math.floor((now + seconds(options.notBefore) * 1000) / 1000)
   p.exp = Math.floor((now + seconds(options.expiresIn ?? '1h') * 1000) / 1000)
-  if (options.jti) p.jti = typeof options.jti === 'function' ? options.jti() : options.jti
+  if (options.jti !== false) p.jti = typeof options.jti === 'function' ? options.jti() : (options.jti ?? crypto.randomUUID())
 
   const ck = await cryptoKey(key)
   let token: string

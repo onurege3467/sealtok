@@ -9,7 +9,7 @@
  * into accepting a token made with a different algorithm.
  */
 
-import { createPrivateKey, createPublicKey, createSecretKey, hkdfSync, randomBytes, scrypt, type KeyObject } from 'node:crypto'
+import { createPrivateKey, createPublicKey, createSecretKey, hkdfSync, randomBytes, randomUUID, scrypt, type KeyObject } from 'node:crypto'
 import { Token } from './core/Token.js'
 import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
@@ -32,7 +32,8 @@ export interface SignOptions {
   issuer?: string
   audience?: string | string[]
   subject?: string
-  jti?: string | (() => string)
+  /** Token id; a random UUID by default (so each token can be revoked). `false` leaves it out. */
+  jti?: string | (() => string) | false
   format?: TokenFormat
   /** Refuse to create a longer token (default 262144, the same default verify() accepts) */
   maxTokenLength?: number
@@ -168,7 +169,7 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
     issuer: options.issuer,
     audience: options.audience,
     subject: options.subject,
-    tokenId: options.jti,
+    tokenId: options.jti === false ? undefined : (options.jti ?? randomUUID),
     maxTokenLength: options.maxTokenLength,
     ...(key.type === 'secret' ? { secret: prepared(key) } : { privateKey: prepared(key) }),
   })

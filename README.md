@@ -183,7 +183,7 @@ const token = await sign(payload, key, options?)
 | `issuer` | `string` | none | Sets `iss`. |
 | `audience` | `string \| string[]` | none | Sets `aud`. Values must be non-empty and must not contain `\0`. |
 | `subject` | `string` | none | Sets `sub`. |
-| `jti` | `string \| () => string` | none | Sets the token ID. **Required if you want to revoke individual tokens.** |
+| `jti` | `string \| () => string \| false` | random UUID | Token ID, used to revoke a single token. `false` leaves it out (saves 39 bytes). |
 | `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. `binary` is the default and slightly smaller. Both formats carry payloads of any size up to `maxPayloadSize`. |
 | `maxTokenLength` | `number` (chars) | `262144` | Refuse to create a longer token. The default matches `verify`, so every token `sign` creates can be verified with default options. |
 
@@ -661,6 +661,7 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 |---|---|
 | A number in `expiresIn`, `notBefore` or `maxAge` meant **milliseconds** | It means **seconds**, as in JWT. `expiresIn: 3600000` now means 41 days: write `3600` or `'1h'`. Strings like `'15m'` are unchanged. |
 | A wrong secret threw `InvalidTokenError` (`INVALID_TOKEN`) | It throws `InvalidSignatureError` (`INVALID_SIGNATURE`), the same as a wrong public key |
+| `sign` added no `jti` unless you passed one | Every token gets a random UUID `jti`, so any token can be revoked. Pass `jti: false` for the old behaviour. |
 | `performance.useBufferPool`, `performance.cacheValidations` | Removed (they had no effect since 1.1) |
 | A custom `RevocationStore` subclass | Gets a default `consume()`; override it with an atomic version if your store is shared between processes |
 
