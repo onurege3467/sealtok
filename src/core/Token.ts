@@ -26,7 +26,7 @@ import { ALGORITHMS } from '../types/index.js'
 import { Config } from '../config/index.js'
 import { Encoder, BinaryFormat } from '../formats/index.js'
 import { RevocationManager } from '../revocation/RevocationManager.js'
-import { CryptoEngine } from '../algorithms/index.js'
+import { CryptoEngine, AES256GCM } from '../algorithms/index.js'
 import { base64UrlEncode, base64UrlDecode, getCurrentTimestamp } from '../utils/index.js'
 import { IdentifierExtractor } from '../revocation/IdentifierExtractor.js'
 
@@ -86,15 +86,14 @@ export class Token {
     if (encoded.length > validatedConfig.performance.maxPayloadSize) {
       throw new SealtokError('Payload exceeds maxPayloadSize', 'PAYLOAD_TOO_LARGE')
     }
-    const engine = new CryptoEngine(alg)
 
     let token: string
     if (CryptoEngine.isLocal(alg)) {
-      const encrypted = await engine.encrypt(encoded, resolveSecret(validatedConfig.secret), headerBytes)
+      const encrypted = AES256GCM.encryptSync(encoded, resolveSecret(validatedConfig.secret), headerBytes)
       token = `${base64UrlEncode(headerBytes)}.${base64UrlEncode(encrypted)}`
     } else {
       const body = Buffer.concat([headerBytes, encoded])
-      const signature = await engine.sign(body, resolveKey(validatedConfig.privateKey, 'Private key'))
+      const signature = await new CryptoEngine(alg).sign(body, resolveKey(validatedConfig.privateKey, 'Private key'))
       token = `${base64UrlEncode(body)}.${base64UrlEncode(signature)}`
     }
 
@@ -137,14 +136,13 @@ export class Token {
       if (!allowed.includes(tokenAlgorithm)) {
         throw new AlgorithmMismatchError(allowed[0]!, tokenAlgorithm)
       }
-      const engine = new CryptoEngine(tokenAlgorithm)
 
       let body: Buffer
       if (CryptoEngine.isLocal(tokenAlgorithm)) {
         if (part1.length !== HEADER_LEN) throw new InvalidTokenError('Invalid token header')
-        body = await engine.decrypt(part2, resolveSecret(options.secret), headerBytes)
+        body = AES256GCM.decryptSync(part2, resolveSecret(options.secret), headerBytes)
       } else {
-        const valid = await engine.verify(part1, part2, resolveKey(options.publicKey, 'Public key'))
+        const valid = await new CryptoEngine(tokenAlgorithm).verify(part1, part2, resolveKey(options.publicKey, 'Public key'))
         if (!valid) throw new InvalidSignatureError()
         body = part1.subarray(HEADER_LEN)
       }

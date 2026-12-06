@@ -21,7 +21,28 @@ const MARKER_IAT = 0x06
 const MARKER_JTI = 0x07
 const MARKER_DATA = 0x08
 const MARKER_END = 0x00
-const LONG = 0xffff // length escape: a 4-byte length follows
+const LONG = 0xffff
+
+function writeStr(out: Buffer, o: number, marker: number, v: string | undefined, len: number): number {
+  if (v === undefined) return o
+  out[o] = marker
+  if (len >= LONG) { out.writeUInt16BE(LONG, o + 1); out.writeUInt32BE(len, o + 3); o += 7 }
+  else { out.writeUInt16BE(len, o + 1); o += 3 }
+  return o + out.write(v, o, 'utf8')
+}
+
+function writeU32(out: Buffer, o: number, marker: number, v: number | undefined): number {
+  if (v === undefined) return o
+  out[o] = marker
+  out.writeUInt16BE(4, o + 1)
+  out.writeUInt32BE(v, o + 3)
+  return o + 7
+}
+
+function readNum(buf: Buffer, start: number, length: number): number {
+  if (length !== 4) throw new Error('Invalid payload: bad number field')
+  return buf.readUInt32BE(start)
+} // length escape: a 4-byte length follows
 
 export class BinaryFormat {
   /**
@@ -68,28 +89,29 @@ export class BinaryFormat {
    * Older decoders still read every field below 64 KB unchanged.
    */
   static encodePayload(payload: TokenPayload): Buffer {
-    const fields: Array<[number, Buffer]> = []
-    const str = (m: number, v: string) => fields.push([m, Buffer.from(v, 'utf8')])
-    const u32 = (m: number, v: number) => { const b = Buffer.allocUnsafe(4); b.writeUInt32BE(v, 0); fields.push([m, b]) }
-    if (payload.iss !== undefined) str(MARKER_ISS, payload.iss)
-    if (payload.sub !== undefined) str(MARKER_SUB, payload.sub)
-    if (payload.aud !== undefined) str(MARKER_AUD, Array.isArray(payload.aud) ? payload.aud.join('\x00') : payload.aud)
-    if (payload.exp !== undefined) u32(MARKER_EXP, payload.exp)
-    if (payload.nbf !== undefined) u32(MARKER_NBF, payload.nbf)
-    if (payload.iat !== undefined) u32(MARKER_IAT, payload.iat)
-    if (payload.jti !== undefined) str(MARKER_JTI, payload.jti)
-    if (payload.data !== undefined) str(MARKER_DATA, JSON.stringify(payload.data))
+    // String fields as [marker, value] in wire order; numbers are written directly (always 4 bytes)
+    const aud = payload.aud === undefined ? undefined : Array.isArray(payload.aud) ? payload.aud.join('\x00') : payload.aud
+    const data = payload.data === undefined ? undefined : JSON.stringify(payload.data)
+    const iss = payload.iss, sub = payload.sub, jti = payload.jti
+    const lIss = iss === undefined ? -1 : Buffer.byteLength(iss)
+    const lSub = sub === undefined ? -1 : Buffer.byteLength(sub)
+    const lAud = aud === undefined ? -1 : Buffer.byteLength(aud)
+    const lJti = jti === undefined ? -1 : Buffer.byteLength(jti)
+    const lData = data === undefined ? -1 : Buffer.byteLength(data)
+    const field = (l: number) => (l < 0 ? 0 : (l >= LONG ? 7 : 3) + l)
+    const size = 1 + field(lIss) + field(lSub) + field(lAud) + field(lJti) + field(lData) +
+      (payload.exp !== undefined ? 7 : 0) + (payload.nbf !== undefined ? 7 : 0) + (payload.iat !== undefined ? 7 : 0)
 
-    let size = 1
-    for (const [, d] of fields) size += (d.length >= LONG ? 7 : 3) + d.length
     const out = Buffer.allocUnsafe(size)
     let o = 0
-    for (const [m, d] of fields) {
-      out[o] = m
-      if (d.length >= LONG) { out.writeUInt16BE(LONG, o + 1); out.writeUInt32BE(d.length, o + 3); o += 7 }
-      else { out.writeUInt16BE(d.length, o + 1); o += 3 }
-      o += d.copy(out, o)
-    }
+    o = writeStr(out, o, MARKER_ISS, iss, lIss)
+    o = writeStr(out, o, MARKER_SUB, sub, lSub)
+    o = writeStr(out, o, MARKER_AUD, aud, lAud)
+    o = writeU32(out, o, MARKER_EXP, payload.exp)
+    o = writeU32(out, o, MARKER_NBF, payload.nbf)
+    o = writeU32(out, o, MARKER_IAT, payload.iat)
+    o = writeStr(out, o, MARKER_JTI, jti, lJti)
+    o = writeStr(out, o, MARKER_DATA, data, lData)
     out[o] = MARKER_END
     return out
   }
@@ -113,22 +135,21 @@ export class BinaryFormat {
         start += 4
       }
       if (start + length > buffer.length) throw new Error('Invalid payload: data exceeds buffer')
-      const data = buffer.subarray(start, start + length)
-      const num = () => { if (length !== 4) throw new Error('Invalid payload: bad number field'); return data.readUInt32BE(0) }
-      
+      const end = start + length
+
       switch (marker) {
-        case MARKER_ISS: payload.iss = data.toString('utf8'); break
-        case MARKER_SUB: payload.sub = data.toString('utf8'); break
+        case MARKER_ISS: payload.iss = buffer.toString('utf8', start, end); break
+        case MARKER_SUB: payload.sub = buffer.toString('utf8', start, end); break
         case MARKER_AUD: {
-          const audStr = data.toString('utf8')
+          const audStr = buffer.toString('utf8', start, end)
           payload.aud = audStr.includes('\x00') ? audStr.split('\x00') : audStr
           break
         }
-        case MARKER_EXP: payload.exp = num(); break
-        case MARKER_NBF: payload.nbf = num(); break
-        case MARKER_IAT: payload.iat = num(); break
-        case MARKER_JTI: payload.jti = data.toString('utf8'); break
-        case MARKER_DATA: payload.data = JSON.parse(data.toString('utf8')); break
+        case MARKER_EXP: payload.exp = readNum(buffer, start, length); break
+        case MARKER_NBF: payload.nbf = readNum(buffer, start, length); break
+        case MARKER_IAT: payload.iat = readNum(buffer, start, length); break
+        case MARKER_JTI: payload.jti = buffer.toString('utf8', start, end); break
+        case MARKER_DATA: payload.data = JSON.parse(buffer.toString('utf8', start, end)); break
         default: break // unknown marker, skip
       }
       offset = start + length
