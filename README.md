@@ -699,7 +699,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // sealtok/web: sign, verify, inspect, keys (async), same errors
 // sealtok/advanced: AES256GCM, Ed25519, MLDSA65 (raw primitives)
-VERSION   // '1.3.0'
+VERSION   // '2.0.0'
 ```
 
 The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these in full.
