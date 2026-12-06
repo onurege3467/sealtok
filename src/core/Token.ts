@@ -16,7 +16,7 @@ import {
   SealtokError,
   TokenExpiredError,
   TokenNotBeforeError,
-  InvalidTokenError,
+  InvalidTokenError, MalformedTokenError, ClaimError,
   InvalidSignatureError,
   AlgorithmMismatchError,
   TokenRevokedError
@@ -27,6 +27,7 @@ import { Config } from '../config/index.js'
 import { Encoder, BinaryFormat } from '../formats/index.js'
 import { RevocationManager } from '../revocation/RevocationManager.js'
 import { CryptoEngine, AES256GCM } from '../algorithms/index.js'
+import { REFRESH_AUDIENCE, isRefresh } from './../types/claims.js'
 import { base64UrlEncode, base64UrlDecode, getCurrentTimestamp } from '../utils/index.js'
 import { IdentifierExtractor } from '../revocation/IdentifierExtractor.js'
 
@@ -115,16 +116,16 @@ export class Token {
   ): Promise<DecodedToken<TPayload>> {
     try {
       if (typeof token !== 'string' || token.length > (options.maxTokenLength ?? DEFAULT_MAX_TOKEN_LENGTH)) {
-        throw new InvalidTokenError('Invalid token format')
+        throw new MalformedTokenError('Invalid token format')
       }
       const parts = token.split('.')
       if (parts.length !== 2) {
-        throw new InvalidTokenError('Invalid token format')
+        throw new MalformedTokenError('Invalid token format')
       }
 
       const part1 = base64UrlDecode(parts[0]!)
       const part2 = base64UrlDecode(parts[1]!)
-      if (part1.length < HEADER_LEN) throw new InvalidTokenError('Invalid token header')
+      if (part1.length < HEADER_LEN) throw new MalformedTokenError('Invalid token header')
       const headerBytes = part1.subarray(0, HEADER_LEN)
       const tokenHeader = BinaryFormat.decodeHeader(headerBytes)
       const tokenAlgorithm = `${tokenHeader.version}.${tokenHeader.purpose}` as Algorithm
@@ -139,8 +140,14 @@ export class Token {
 
       let body: Buffer
       if (CryptoEngine.isLocal(tokenAlgorithm)) {
-        if (part1.length !== HEADER_LEN) throw new InvalidTokenError('Invalid token header')
-        body = AES256GCM.decryptSync(part2, resolveSecret(options.secret), headerBytes)
+        if (part1.length !== HEADER_LEN) throw new MalformedTokenError('Invalid token header')
+        const secret = resolveSecret(options.secret)
+        if (part2.length < 28) throw new MalformedTokenError('Ciphertext too short') // iv 12 + tag 16
+        try {
+          body = AES256GCM.decryptSync(part2, secret, headerBytes)
+        } catch {
+          throw new InvalidSignatureError() // a wrong key and a forged token look the same: the GCM tag fails
+        }
       } else {
         const valid = await new CryptoEngine(tokenAlgorithm).verify(part1, part2, resolveKey(options.publicKey, 'Public key'))
         if (!valid) throw new InvalidSignatureError()
@@ -151,30 +158,35 @@ export class Token {
       const header = decoded.header
       const payload = decoded.payload
       if (header.version !== tokenHeader.version || header.purpose !== tokenHeader.purpose || header.format !== tokenHeader.format) {
-        throw new InvalidTokenError('Header mismatch')
+        throw new MalformedTokenError('Header mismatch')
       }
       
       // Validate issuer if specified
       if (options.issuer) {
         const issuers = Array.isArray(options.issuer) ? options.issuer : [options.issuer]
         if (!payload.iss || !issuers.includes(payload.iss)) {
-          throw new InvalidTokenError('Invalid issuer')
+          throw new ClaimError('iss', 'Invalid issuer')
         }
       }
       
+      // A sessions refresh token is accepted only by a verifier that asks for its audience
+      if (isRefresh(payload.aud) && !(options.audience && ([] as string[]).concat(options.audience).includes(REFRESH_AUDIENCE))) {
+        throw new ClaimError('aud', 'Refresh token used where an access token is expected')
+      }
+
       // Validate audience if specified
       if (options.audience) {
         const audiences = Array.isArray(options.audience) ? options.audience : [options.audience]
         const tokenAudiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
         const hasMatch = tokenAudiences.some(aud => aud && audiences.includes(aud))
         if (!hasMatch) {
-          throw new InvalidTokenError('Invalid audience')
+          throw new ClaimError('aud', 'Invalid audience')
         }
       }
       
       // Validate expiration
       if (payload.exp === undefined && options.requireExpiration !== false) {
-        throw new InvalidTokenError('Token has no expiration')
+        throw new ClaimError('exp', 'Token has no expiration')
       }
       if (payload.exp !== undefined) {
         const now = getCurrentTimestamp()
@@ -194,7 +206,7 @@ export class Token {
       }
       
       // Validate max age if specified
-      if (options.maxAge && payload.iat) {
+      if (options.maxAge !== undefined && payload.iat) {
         const maxAgeSeconds = Config.parseTime(options.maxAge) / 1000
         const now = getCurrentTimestamp()
         if (now > payload.iat + maxAgeSeconds) {
@@ -251,7 +263,7 @@ export class Token {
       if (error instanceof SealtokError) {
         throw error
       }
-      throw new InvalidTokenError(`Token verification failed: ${(error as Error).message}`)
+      throw new MalformedTokenError(`Token verification failed: ${(error as Error).message}`)
     }
   }
 
@@ -294,7 +306,7 @@ export class Token {
       const parts = token.split('.')
       
       if (parts.length !== 2) {
-        throw new InvalidTokenError('Invalid token format')
+        throw new MalformedTokenError('Invalid token format')
       }
 
       const part1 = base64UrlDecode(parts[0]!)
@@ -307,7 +319,7 @@ export class Token {
       
       return decoded_<TPayload>(decoded.header, decoded.payload, part2)
     } catch (error) {
-      throw new InvalidTokenError(`Token decode failed: ${(error as Error).message}`)
+      throw new MalformedTokenError(`Token decode failed: ${(error as Error).message}`)
     }
   }
 

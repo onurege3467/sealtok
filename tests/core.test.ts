@@ -263,7 +263,7 @@ describe('WebToken', () => {
       const { token } = await createToken({ ...base, algorithm: 'v1.local', secret: SECRET })
       expect(Buffer.from(token.split('.')[0]!, 'base64url').length).toBe(3)
       expect(token).not.toContain(SECRET.toString('base64url'))
-      await expect(verifyToken(token, { secret: randomBytes(32) })).rejects.toThrow(InvalidTokenError)
+      await expect(verifyToken(token, { secret: randomBytes(32) })).rejects.toMatchObject({ code: "INVALID_SIGNATURE" })
       expect(() => decodeToken(token)).toThrow(InvalidTokenError)
     })
 

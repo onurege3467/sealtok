@@ -4,27 +4,8 @@ import type { KeyObject } from 'node:crypto'
  * Provides type-safe token operations with full TypeScript support
  */
 
-export type Algorithm = 'v1.local' | 'v1.public' | 'v2.local' | 'v3.public'
-export const ALGORITHMS: readonly Algorithm[] = ['v1.local', 'v1.public', 'v2.local', 'v3.public']
-export type TokenFormat = 'binary' | 'protobuf'
-export type TimeValue = number | string
-
-export interface TokenHeader {
-  version: 'v1' | 'v2' | 'v3'
-  purpose: 'local' | 'public'
-  format: TokenFormat
-}
-
-export interface TokenPayload<T = Record<string, unknown>> {
-  iss?: string
-  sub?: string
-  aud?: string | string[]
-  exp?: number
-  nbf?: number
-  iat?: number
-  jti?: string
-  data?: T
-}
+export { ALGORITHMS, type Algorithm, type TokenFormat, type TimeValue, type TokenHeader, type TokenPayload } from './claims.js'
+import type { Algorithm, TokenFormat, TimeValue, TokenHeader, TokenPayload } from './claims.js'
 
 export interface TokenConfig<TPayload = Record<string, unknown>> {
   format: TokenFormat
@@ -44,11 +25,7 @@ export interface TokenConfig<TPayload = Record<string, unknown>> {
   /** Refuse to create a token longer than this many characters (default: 262144, same as verify) */
   maxTokenLength?: number
   performance?: {
-    /** @deprecated No effect; kept so existing configs still type-check. Node already pools small Buffers. */
-    useBufferPool?: boolean
     maxPayloadSize?: number
-    /** @deprecated No effect; caching verify results would let a revoked token pass. */
-    cacheValidations?: boolean
   }
   security?: {
     requireExpiration?: boolean
@@ -116,60 +93,7 @@ export interface IEncoder {
   getEncodedSize(payload: TokenPayload): number
 }
 
-export class SealtokError extends Error {
-  constructor(message: string, public code: string) {
-    super(message)
-    this.name = 'SealtokError'
-  }
-}
-
-export class TokenExpiredError extends SealtokError {
-  constructor(public expiredAt: Date) {
-    super('Token has expired', 'TOKEN_EXPIRED')
-    this.name = 'TokenExpiredError'
-  }
-}
-
-export class TokenNotBeforeError extends SealtokError {
-  constructor(public notBefore: Date) {
-    super('Token not active yet', 'TOKEN_NOT_BEFORE')
-    this.name = 'TokenNotBeforeError'
-  }
-}
-
-export class InvalidTokenError extends SealtokError {
-  constructor(message: string) {
-    super(message, 'INVALID_TOKEN')
-    this.name = 'InvalidTokenError'
-  }
-}
-
-export class InvalidSignatureError extends SealtokError {
-  constructor() {
-    super('Invalid token signature', 'INVALID_SIGNATURE')
-    this.name = 'InvalidSignatureError'
-  }
-}
-
-export class AlgorithmMismatchError extends SealtokError {
-  constructor(expected: Algorithm, received: Algorithm) {
-    super(`Algorithm mismatch: expected ${expected}, received ${received}`, 'ALGORITHM_MISMATCH')
-    this.name = 'AlgorithmMismatchError'
-  }
-}
-
-export class TokenRevokedError extends SealtokError {
-  constructor(
-    public jti: string,
-    public revokedAt: Date,
-    public reason?: string,
-    public revokedIdentifierType?: 'jti' | 'user' | 'session' | 'composite',
-    public revokedIdentifierValue?: string
-  ) {
-    super(`Token has been revoked${reason ? `: ${reason}` : ''}`, 'TOKEN_REVOKED')
-    this.name = 'TokenRevokedError'
-  }
-}
+export * from '../errors.js'
 
 // Export identifier types
 export type {

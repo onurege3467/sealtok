@@ -34,6 +34,7 @@ export class SQLiteStore extends RevocationStore {
   constructor(config: SQLiteStoreConfig = {}) {
     super(config)
     this.config = {
+      ...this.config, // keep the base defaults (sessionRevocationTtl…)
       database: './sealtok-revocations.db',
       memory: false,
       ...config,
@@ -204,6 +205,16 @@ export class SQLiteStore extends RevocationStore {
     }
   }
 
+  async consume(jti: string, exp: number, sessionId?: string): Promise<boolean> {
+    await this.ensureInitialized()
+    // A single INSERT OR IGNORE is atomic, also across processes sharing the file
+    const r = this.q(`
+      INSERT OR IGNORE INTO revoked_tokens (jti, user_id, session_id, exp, revoked_at, reason, identifiers_json)
+      VALUES (?, NULL, ?, ?, ?, 'used', NULL)
+    `).run(jti, sessionId || null, exp, Math.floor(Date.now() / 1000))
+    return r.changes === 1
+  }
+
   async isRevoked(jti: string): Promise<boolean> {
     await this.ensureInitialized()
 
@@ -330,13 +341,9 @@ export class SQLiteStore extends RevocationStore {
     `)
     const tokensResult = tokensStmt.run(now)
 
-    const sessionsStmt = this.q(`
-      DELETE FROM revoked_sessions 
-      WHERE jti NOT IN (
-        SELECT jti FROM revoked_tokens WHERE exp >= ?
-      ) AND jti IS NOT NULL
-    `)
-    const sessionsResult = sessionsStmt.run(now)
+    // Session markers are NOT tied to a token's expiry: they live for sessionRevocationTtl (below),
+    // so a revoked session stays revoked while any of its other tokens may still be valid
+    const sessionsResult = { changes: 0 }
 
     // User and session revocations expire after sessionRevocationTtl
     const ttl = this.ttlCutoff()

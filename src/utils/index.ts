@@ -51,12 +51,14 @@ export function secureCompare(a: Buffer, b: Buffer): boolean {
 }
 
 /**
- * Convert time string to milliseconds
+ * Convert a time value to milliseconds. A number is seconds; a string has a unit.
  * Supports: '1s', '1m', '1h', '1d', '1w', '1y'
  */
 export function parseTimeValue(value: TimeValue): number {
   if (typeof value === 'number') {
-    return value
+    // A number is seconds, as in JWT (expiresIn: 60 = one minute). Since 2.0; 1.x read it as milliseconds.
+    if (!Number.isFinite(value)) throw new Error(`Invalid time value: ${value}`)
+    return value * 1000
   }
   
   const match = value.match(/^(\d+)\s*([smhdwy])$/i)

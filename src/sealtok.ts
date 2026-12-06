@@ -9,12 +9,17 @@
  * into accepting a token made with a different algorithm.
  */
 
-import { createPrivateKey, createPublicKey, createSecretKey, hkdfSync, randomBytes, scrypt, type KeyObject } from 'node:crypto'
+import { createPrivateKey, createPublicKey, createSecretKey, hkdfSync, randomBytes, randomUUID, scrypt, type KeyObject } from 'node:crypto'
 import { Token } from './core/Token.js'
 import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
 import { settings } from './algorithms/pool.js'
 import type { Algorithm, DecodedToken, TimeValue, TokenFormat, VerifyOptions } from './types/index.js'
+import { SealtokError, InvalidSignatureError } from './types/index.js'
+import { applySchema, type StandardSchemaV1, type InferOutput } from './schema.js'
+export { SchemaError, type StandardSchemaV1, type InferOutput } from './schema.js'
+import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
+export type { KeyProvider, KeySetOptions } from './keyset-core.js'
 
 export type KeyKind = 'secret' | 'ed25519' | 'pq'
 
@@ -31,13 +36,18 @@ export interface SignOptions {
   issuer?: string
   audience?: string | string[]
   subject?: string
-  jti?: string | (() => string)
+  /** Token id; a random UUID by default (so each token can be revoked). `false` leaves it out. */
+  jti?: string | (() => string) | false
   format?: TokenFormat
   /** Refuse to create a longer token (default 262144, the same default verify() accepts) */
   maxTokenLength?: number
 }
 
-export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & { complete?: boolean }
+export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & {
+  complete?: boolean
+  /** Standard Schema (Zod, Valibot, ArkType…) checked against the payload; verify() then returns its output type */
+  schema?: StandardSchemaV1
+}
 
 const HKDF_INFO = Buffer.from('sealtok/v1/secret')
 const ALG: Record<KeyKind, Algorithm> = { secret: 'v2.local', ed25519: 'v1.public', pq: 'v3.public' }
@@ -130,6 +140,12 @@ export const keys = {
     return p + base64UrlEncode(rawBytes(key))
   },
 
+  /** JSON body for a key set endpoint: serve it at a URL and point remoteKeys() at it. Public keys only, newest first; an empty list withdraws every key. */
+  toKeySet(list: readonly PublicKey[]): { keys: string[] } {
+    if (list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only') // [] withdraws every key
+    return { keys: list.map((k) => keys.export(k)) }
+  },
+
   /** Parse a string produced by keys.export() */
   import(str: string): AnyKey {
     for (const [tag, p] of Object.entries(PREFIX)) {
@@ -167,25 +183,70 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
     issuer: options.issuer,
     audience: options.audience,
     subject: options.subject,
-    tokenId: options.jti,
+    tokenId: options.jti === false ? undefined : (options.jti ?? randomUUID),
     maxTokenLength: options.maxTokenLength,
     ...(key.type === 'secret' ? { secret: prepared(key) } : { privateKey: prepared(key) }),
   })
   return token
 }
 
-/** Verify a token and return its payload (or the full decoded token with `complete: true`). */
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
+/** One key, or several tried in order (key rotation: put the current key first). */
+export type VerifyingKeys = VerifyingKey | readonly VerifyingKey[] | KeyProvider<VerifyingKey>
+
+/** Errors that mean "not this key"; anything else (expired, wrong audience…) is final. */
+const WRONG_KEY = new Set(['INVALID_SIGNATURE', 'ALGORITHM_MISMATCH'])
+const wrongKey = (e: unknown): boolean => e instanceof SealtokError && WRONG_KEY.has(e.code)
+
+/**
+ * Public keys fetched from a URL serving `{ "keys": [...] }` (see keys.toKeySet), cached for `ttl` seconds.
+ * Pass the result to verify() or the middleware in place of a key.
+ */
+export function remoteKeys(url: string, options?: KeySetOptions): KeyProvider<VerifyingKey> {
+  return createRemoteKeys<VerifyingKey>(url, (s) => keys.import(s) as VerifyingKey, options)
+}
+
+function checkKey(key: VerifyingKey): void {
   if (!key || (key.type !== 'secret' && key.type !== 'public')) throw new TypeError('verify() needs a secret or public key')
-  const { complete, ...rest } = options
+}
+
+function verifyOne<T>(token: string, key: VerifyingKey, rest: Omit<SealtokVerifyOptions, 'complete'>): Promise<DecodedToken<T>> {
   const kind = kindOf(key)
-  const decoded = await Token.verify<T>(token, {
+  return Token.verify<T>(token, {
     ...rest,
     algorithms: kind === 'secret' ? ['v1.local', 'v2.local'] : [ALG[kind]],
     ...(key.type === 'secret' ? { secret: prepared(key) } : { publicKey: prepared(key) }),
   })
+}
+
+/**
+ * Verify a token and return its payload (or the full decoded token with `complete: true`).
+ * Pass a list of keys to rotate: each is tried in order until one matches.
+ */
+export async function verify<S extends StandardSchemaV1>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { schema: S; complete?: false }): Promise<InferOutput<S>>
+export async function verify<S extends StandardSchemaV1>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { schema: S; complete: true }): Promise<DecodedToken<InferOutput<S>>>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
+  if (isProvider(key)) return withProvider(key, (ks) => (ks.length ? verify<T>(token, ks, options as SealtokVerifyOptions & { complete: true }) : Promise.reject(new InvalidSignatureError())), wrongKey)
+  const { complete, ...rest } = options
+  let decoded: DecodedToken<T>
+  if (Array.isArray(key)) {
+    if (!key.length) throw new TypeError('verify() needs at least one key')
+    key.forEach(checkKey)
+    let i = 0
+    for (;;) {
+      try {
+        decoded = await verifyOne<T>(token, key[i]!, rest)
+        break
+      } catch (e) {
+        if (++i === key.length || !(e instanceof SealtokError && WRONG_KEY.has(e.code))) throw e
+      }
+    }
+  } else {
+    checkKey(key as VerifyingKey)
+    decoded = await verifyOne<T>(token, key as VerifyingKey, rest)
+  }
+  if (rest.schema) decoded.payload.data = (await applySchema(rest.schema, decoded.payload.data)) as T
   return complete ? decoded : (decoded.payload.data as T)
 }
 

@@ -1,8 +1,9 @@
+import { MLDSA65 } from '../src/advanced.js'
 import { describe, it, expect } from 'vitest'
 import {
   sign, verify, inspect, keys,
   TokenExpiredError, InvalidTokenError, AlgorithmMismatchError, TokenRevokedError, SealtokError,
-  MemoryStore, RevocationManager, MLDSA65,
+  MemoryStore, RevocationManager,
 } from '../src/index.js'
 
 const PQ = MLDSA65.isSupported()
@@ -49,7 +50,7 @@ describe('sealtok public API', () => {
 
   it('rejects wrong keys and wrong key roles', async () => {
     const token = await sign({ a: 1 }, keys.secret())
-    await expect(verify(token, keys.secret())).rejects.toThrow(InvalidTokenError)
+    await expect(verify(token, keys.secret())).rejects.toMatchObject({ code: "INVALID_SIGNATURE" })
     const { privateKey } = await keys.pair()
     // @ts-expect-error private key is not a verifying key
     await expect(verify(token, privateKey)).rejects.toThrow(TypeError)
