@@ -20,6 +20,14 @@ interface Statement {
 export class SQLiteStore extends RevocationStore {
   protected declare config: SQLiteStoreConfig
   private db: DatabaseInstance | null = null
+  private stmts = new Map<string, Statement>()
+
+  /** Prepared statements are compiled once per SQL string and reused */
+  private q(sql: string): Statement {
+    let st = this.stmts.get(sql)
+    if (!st) { st = this.db!.prepare(sql); this.stmts.set(sql, st) }
+    return st
+  }
   private initialized = false
   private Database: any = null
 
@@ -125,7 +133,7 @@ export class SQLiteStore extends RevocationStore {
       throw new Error('Cannot revoke token without jti')
     }
 
-    const stmt = this.db!.prepare(`
+    const stmt = this.q(`
       INSERT OR REPLACE INTO revoked_tokens 
       (jti, user_id, session_id, exp, revoked_at, reason, identifiers_json) 
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -146,7 +154,7 @@ export class SQLiteStore extends RevocationStore {
     )
 
     if (identifier.sessionId) {
-      const sessionStmt = this.db!.prepare(`
+      const sessionStmt = this.q(`
         INSERT OR REPLACE INTO revoked_sessions 
         (session_id, jti, revoked_at, reason) 
         VALUES (?, ?, ?, ?)
@@ -176,7 +184,7 @@ export class SQLiteStore extends RevocationStore {
     const now = Math.floor(Date.now() / 1000)
     const identifiersJson = JSON.stringify(components)
 
-    const stmt = this.db!.prepare(`
+    const stmt = this.q(`
       INSERT OR REPLACE INTO revoked_tokens 
       (jti, composite_key, identifiers_json, exp, revoked_at, reason) 
       VALUES (?, ?, ?, ?, ?, ?)
@@ -199,7 +207,7 @@ export class SQLiteStore extends RevocationStore {
   async isRevoked(jti: string): Promise<boolean> {
     await this.ensureInitialized()
 
-    const stmt = this.db!.prepare(`
+    const stmt = this.q(`
       SELECT 1 FROM revoked_tokens 
       WHERE jti = ? AND exp >= ?
     `)
@@ -213,7 +221,7 @@ export class SQLiteStore extends RevocationStore {
   async isCompositeKeyRevoked(key: string): Promise<boolean> {
     await this.ensureInitialized()
 
-    const stmt = this.db!.prepare(`
+    const stmt = this.q(`
       SELECT 1 FROM revoked_tokens 
       WHERE composite_key = ? AND exp >= ?
     `)
@@ -227,7 +235,7 @@ export class SQLiteStore extends RevocationStore {
   async getRevokedTokensForUser(userId: string): Promise<string[]> {
     await this.ensureInitialized()
 
-    const stmt = this.db!.prepare(`
+    const stmt = this.q(`
       SELECT jti FROM revoked_tokens 
       WHERE user_id = ? AND exp >= ?
     `)
@@ -243,7 +251,7 @@ export class SQLiteStore extends RevocationStore {
 
     const now = Math.floor(Date.now() / 1000)
 
-    const updateStmt = this.db!.prepare(`
+    const updateStmt = this.q(`
       UPDATE revoked_tokens 
       SET revoked_at = ?, reason = ?
       WHERE user_id = ? AND exp >= ?
@@ -251,7 +259,7 @@ export class SQLiteStore extends RevocationStore {
 
     updateStmt.run(Math.floor(Date.now() / 1000), reason || 'User revoked', userId, this.cutoff())
 
-    const userStmt = this.db!.prepare(`
+    const userStmt = this.q(`
       INSERT OR REPLACE INTO revoked_users 
       (user_id, revoked_at, reason) 
       VALUES (?, ?, ?)
@@ -269,14 +277,14 @@ export class SQLiteStore extends RevocationStore {
 
     const now = this.cutoff()
 
-    const findStmt = this.db!.prepare(`
+    const findStmt = this.q(`
       SELECT jti FROM revoked_tokens 
       WHERE session_id = ? AND exp >= ?
     `)
 
     const result = findStmt.get(sessionId, now)
 
-    const insertStmt = this.db!.prepare(`
+    const insertStmt = this.q(`
       INSERT OR REPLACE INTO revoked_sessions 
       (session_id, jti, revoked_at, reason) 
       VALUES (?, ?, ?, ?)
@@ -292,7 +300,7 @@ export class SQLiteStore extends RevocationStore {
   async isSessionRevoked(sessionId: string): Promise<boolean> {
     await this.ensureInitialized()
 
-    const stmt = this.db!.prepare(`
+    const stmt = this.q(`
       SELECT 1 FROM revoked_sessions 
       WHERE session_id = ? AND revoked_at >= ?
     `)
@@ -303,13 +311,13 @@ export class SQLiteStore extends RevocationStore {
 
   async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
     await this.ensureInitialized()
-    const row = this.db!.prepare('SELECT revoked_at FROM revoked_users WHERE user_id = ?').get(userId)
+    const row = this.q('SELECT revoked_at FROM revoked_users WHERE user_id = ?').get(userId)
     return row !== undefined && row.revoked_at >= this.ttlCutoff() && RevocationStore.covers(row.revoked_at, iat)
   }
 
   async unrevokeUser(userId: string): Promise<void> {
     await this.ensureInitialized()
-    this.db!.prepare('DELETE FROM revoked_users WHERE user_id = ?').run(userId)
+    this.q('DELETE FROM revoked_users WHERE user_id = ?').run(userId)
   }
 
   async cleanup(): Promise<number> {
@@ -317,12 +325,12 @@ export class SQLiteStore extends RevocationStore {
 
     const now = this.cutoff()
 
-    const tokensStmt = this.db!.prepare(`
+    const tokensStmt = this.q(`
       DELETE FROM revoked_tokens WHERE exp < ?
     `)
     const tokensResult = tokensStmt.run(now)
 
-    const sessionsStmt = this.db!.prepare(`
+    const sessionsStmt = this.q(`
       DELETE FROM revoked_sessions 
       WHERE jti NOT IN (
         SELECT jti FROM revoked_tokens WHERE exp >= ?
@@ -332,8 +340,8 @@ export class SQLiteStore extends RevocationStore {
 
     // User and session revocations expire after sessionRevocationTtl
     const ttl = this.ttlCutoff()
-    const oldUsers = this.db!.prepare('DELETE FROM revoked_users WHERE revoked_at < ?').run(ttl)
-    const oldSessions = this.db!.prepare('DELETE FROM revoked_sessions WHERE revoked_at < ?').run(ttl)
+    const oldUsers = this.q('DELETE FROM revoked_users WHERE revoked_at < ?').run(ttl)
+    const oldSessions = this.q('DELETE FROM revoked_sessions WHERE revoked_at < ?').run(ttl)
 
     const totalCleaned = tokensResult.changes + sessionsResult.changes + oldUsers.changes + oldSessions.changes
 
@@ -350,6 +358,7 @@ export class SQLiteStore extends RevocationStore {
     if (this.db && !this.config.connection) {
       this.db.close()
       this.db = null
+      this.stmts.clear()
       this.initialized = false
 
       if (this.config.debug) {
@@ -363,9 +372,9 @@ export class SQLiteStore extends RevocationStore {
       return { tokens: 0, users: 0, sessions: 0 }
     }
 
-    const tokensStmt = this.db.prepare('SELECT COUNT(*) as count FROM revoked_tokens')
-    const usersStmt = this.db.prepare('SELECT COUNT(*) as count FROM revoked_users')
-    const sessionsStmt = this.db.prepare('SELECT COUNT(*) as count FROM revoked_sessions')
+    const tokensStmt = this.q('SELECT COUNT(*) as count FROM revoked_tokens')
+    const usersStmt = this.q('SELECT COUNT(*) as count FROM revoked_users')
+    const sessionsStmt = this.q('SELECT COUNT(*) as count FROM revoked_sessions')
 
     return {
       tokens: tokensStmt.get().count,
