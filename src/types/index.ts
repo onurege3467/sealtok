@@ -44,11 +44,7 @@ export interface TokenConfig<TPayload = Record<string, unknown>> {
   /** Refuse to create a token longer than this many characters (default: 262144, same as verify) */
   maxTokenLength?: number
   performance?: {
-    /** @deprecated No effect; kept so existing configs still type-check. Node already pools small Buffers. */
-    useBufferPool?: boolean
     maxPayloadSize?: number
-    /** @deprecated No effect; caching verify results would let a revoked token pass. */
-    cacheValidations?: boolean
   }
   security?: {
     requireExpiration?: boolean
