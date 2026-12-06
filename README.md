@@ -547,7 +547,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // Low-level primitives
 AES256GCM, Ed25519, MLDSA65
-VERSION   // '1.2.1'
+VERSION   // '1.3.0'
 ```
 
 The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these in full.
@@ -595,6 +595,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 | December 2026 | A security review of `webtoken` found serious flaws, so the package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API, passed a full security audit, and was published as `sealtok`. |
 | December 2026, 1.1 | A second review hardened it further: key bytes that cannot be changed from outside, `keys.fromPassword` (scrypt), unlimited field sizes in the binary format, a stricter protobuf decoder, and user revocation that ends existing sessions without locking the account. Encrypted tokens became about three times faster. |
 | December 2026, 1.2 | Matching size limits for signing and verifying, user and session revocations that expire in every store, a Redis client shared with the app that is no longer closed, and audience values that always decode exactly. Ed25519 and ML-DSA-65 now use several cores, three to five times faster under load. |
+| December 2026, 1.3 | Faster again with the token format unchanged: encrypted tokens about 35% quicker to make, 30% quicker to check, `inspect` 60% quicker, and checks against a SQLite revocation store 2.7× faster. Releases now ship from CI with npm provenance. |
 
 ## FAQ
 
