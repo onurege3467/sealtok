@@ -507,7 +507,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // Low-level primitives
 AES256GCM, Ed25519, MLDSA65
-VERSION   // '1.2.0'
+VERSION   // '1.2.1'
 ```
 
 The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these in full.
