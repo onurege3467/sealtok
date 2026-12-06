@@ -93,6 +93,11 @@ export abstract class RevocationStore {
   }
 
   /** Revocations with exp below this unix time are expired (exp + grace, so they cover verify's clockTolerance) */
+  /** User and session revocations older than this (now − sessionRevocationTtl) have expired */
+  protected ttlCutoff(): number {
+    return Math.floor(Date.now() / 1000) - (this.config.sessionRevocationTtl ?? 2592000)
+  }
+
   protected cutoff(): number {
     return Math.floor(Date.now() / 1000) - (this.config.expiryGraceSeconds ?? 300)
   }

@@ -32,6 +32,8 @@ export interface SignOptions {
   subject?: string
   jti?: string | (() => string)
   format?: TokenFormat
+  /** Refuse to create a longer token (default 262144, the same default verify() accepts) */
+  maxTokenLength?: number
 }
 
 export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & { complete?: boolean }
@@ -156,6 +158,7 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
     audience: options.audience,
     subject: options.subject,
     tokenId: options.jti,
+    maxTokenLength: options.maxTokenLength,
     ...(key.type === 'secret' ? { secret: prepared(key) } : { privateKey: prepared(key) }),
   })
   return token

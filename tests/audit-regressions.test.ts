@@ -133,3 +133,45 @@ describe('audit regressions', () => {
     })
   }
 })
+
+describe('review 2: limits, store expiry, shared redis, audience', () => {
+  it('sign refuses a token verify would reject; anything sign makes, verify accepts', async () => {
+    const k = keys.secret()
+    await expect(sign({ blob: 'x'.repeat(200_000) }, k)).rejects.toThrow(/maxTokenLength|maxPayloadSize/)
+    const t = await sign({ blob: 'x'.repeat(150_000) }, k)
+    expect(t.length).toBeLessThanOrEqual(262144)
+    expect((await verify<any>(t, k)).blob.length).toBe(150_000)
+    await expect(sign({ a: 'x'.repeat(2000) }, k, { maxTokenLength: 1000 })).rejects.toThrow(/maxTokenLength/)
+  })
+
+  for (const [name, mk] of [['memory', () => new MemoryStore({ autoCleanupInterval: 0, sessionRevocationTtl: 60 })], ['sqlite', () => new SQLiteStore({ memory: true, autoCleanupInterval: 0, sessionRevocationTtl: 60 } as any)]] as const) {
+    it(`${name}: user and session revocations expire and are cleaned up`, async () => {
+      vi.useFakeTimers({ now: 1_000_000_000 })
+      const s = mk() as any
+      await s.revokeAllForUser('u1'); await s.revokeSession('s1')
+      expect(await s.isUserRevoked('u1', 1)).toBe(true)
+      expect(await s.isSessionRevoked('s1')).toBe(true)
+      vi.setSystemTime(1_000_000_000 + 61_000)
+      expect(await s.isUserRevoked('u1', 1)).toBe(false)
+      expect(await s.isSessionRevoked('s1')).toBe(false)
+      expect(await s.cleanup()).toBeGreaterThanOrEqual(2)
+      await s.disconnect()
+    })
+  }
+
+  it('redis: disconnect leaves a client passed in by the app open', async () => {
+    const c = fakeRedis(); c.quit = vi.fn(async () => {})
+    const s = new RedisStore({ client: c, autoCleanupInterval: 0 } as any)
+    await s.isRevoked('x'); await s.disconnect()
+    expect(c.quit).not.toHaveBeenCalled()
+  })
+
+  it('audience values with NUL are refused; arrays round-trip', async () => {
+    const k = keys.secret()
+    await expect(sign({}, k, { audience: ['a\0b'] })).rejects.toThrow(/NUL/)
+    for (const format of ['binary', 'protobuf'] as const) {
+      const t = await sign({}, k, { audience: ['api', 'web'], format })
+      expect((await verify<any>(t, k, { complete: true })).payload.aud).toEqual(['api', 'web'])
+    }
+  })
+})

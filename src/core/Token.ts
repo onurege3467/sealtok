@@ -30,7 +30,7 @@ import { CryptoEngine } from '../algorithms/index.js'
 import { base64UrlEncode, base64UrlDecode, getCurrentTimestamp } from '../utils/index.js'
 import { IdentifierExtractor } from '../revocation/IdentifierExtractor.js'
 
-const DEFAULT_MAX_TOKEN_LENGTH = 256 * 1024
+export const DEFAULT_MAX_TOKEN_LENGTH = 256 * 1024
 const HEADER_LEN = 3
 const HKDF_INFO = Buffer.from('webtoken/v2/local-key')
 
@@ -96,6 +96,11 @@ export class Token {
       const body = Buffer.concat([headerBytes, encoded])
       const signature = await engine.sign(body, resolveKey(validatedConfig.privateKey, 'Private key'))
       token = `${base64UrlEncode(body)}.${base64UrlEncode(signature)}`
+    }
+
+    const limit = validatedConfig.maxTokenLength ?? DEFAULT_MAX_TOKEN_LENGTH
+    if (token.length > limit) {
+      throw new SealtokError(`Token is ${token.length} chars, over maxTokenLength (${limit}); verify() would reject it`, 'PAYLOAD_TOO_LARGE')
     }
 
     const exp = payload.exp!, iat = payload.iat ?? Math.floor(Date.now() / 1000)

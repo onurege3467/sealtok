@@ -153,10 +153,11 @@ const token = await sign(payload, key, options?)
 | `expiresIn` | `string \| number` | `'1h'` | Sets `exp`. A string with a unit (`'30s'`, `'15m'`, `'12h'`, `'7d'`, `'2w'`, `'1y'`) or a number of **milliseconds**. |
 | `notBefore` | `string \| number` | none | Sets `nbf` relative to now. The token is rejected until then. |
 | `issuer` | `string` | none | Sets `iss`. |
-| `audience` | `string \| string[]` | none | Sets `aud`. |
+| `audience` | `string \| string[]` | none | Sets `aud`. Values must be non-empty and must not contain `\0`. |
 | `subject` | `string` | none | Sets `sub`. |
 | `jti` | `string \| () => string` | none | Sets the token ID. **Required if you want to revoke individual tokens.** |
 | `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. `binary` is the default and slightly smaller. Both formats carry payloads of any size up to `maxPayloadSize`. |
+| `maxTokenLength` | `number` (chars) | `262144` | Refuse to create a longer token. The default matches `verify`, so every token `sign` creates can be verified with default options. |
 
 `iat` (issued at) is always set. Time units are case-insensitive. A number is always milliseconds: `expiresIn: 60` means 60 ms, not 60 seconds.
 
@@ -303,13 +304,13 @@ Options shared by every store:
 | Option | Default | Effect |
 |---|---|---|
 | `expiryGraceSeconds` | `300` | A revocation is kept this long after the token's `exp`. **Set it to at least the largest `clockTolerance` you pass to `verify`**, or a revoked token is accepted again for a short time after it expires. |
-| `sessionRevocationTtl` | `2592000` (30 days) | How long `RedisStore.revokeSession` lasts. Make it at least your longest token lifetime. |
+| `sessionRevocationTtl` | `2592000` (30 days) | How long a `revokeUser` or `revokeSession` lasts in every store; `cleanup()` then deletes it. Make it at least your longest token lifetime. |
 | `autoCleanupInterval` | `60000` ms | How often expired entries are pruned. `0` turns it off. |
 | `keyPrefix` | `'sealtok:revoke:'` | Redis key prefix. |
 | `identifierConfig` | default chain | How identifiers are read from tokens (see below). |
 | `debug` | `false` | Log store operations to the console. |
 
-Call `await store.disconnect()` on shutdown so SQLite and Redis connections and cleanup timers do not keep the process alive.
+Call `await store.disconnect()` on shutdown so SQLite and Redis connections and cleanup timers do not keep the process alive. A Redis client or SQLite connection you passed in yourself is left open.
 
 ### Where identifiers come from
 
@@ -490,7 +491,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // Low-level primitives
 AES256GCM, Ed25519, MLDSA65
-VERSION   // '1.1.0'
+VERSION   // '1.2.0'
 ```
 
 The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these in full.
@@ -537,6 +538,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 | 2026 | Open-sourced on GitHub and npm as `webtoken`. |
 | December 2026 | A security review of `webtoken` found serious flaws, so the package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API, passed a full security audit, and was published as `sealtok`. |
 | December 2026, 1.1 | A second review hardened it further: key bytes that cannot be changed from outside, `keys.fromPassword` (scrypt), unlimited field sizes in the binary format, a stricter protobuf decoder, and user revocation that ends existing sessions without locking the account. Encrypted tokens became about three times faster. |
+| December 2026, 1.2 | Matching size limits for signing and verifying, user and session revocations that expire in every store, a Redis client shared with the app that is no longer closed, and audience values that always decode exactly. |
 
 ## FAQ
 
@@ -548,7 +550,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 
 **Does it work in browsers, Deno or Bun?** It targets Node.js and uses `node:crypto`. Bun and Deno's Node compatibility layer may work but are not tested.
 
-**How large can a payload be?** In either format the limit is `maxPayloadSize` when signing (10 MB by default) and `maxTokenLength` when verifying (256 KB by default). In the `binary` format a field of 64 KB or more uses a longer length prefix, and fields below that are encoded exactly as before. Keep tokens small anyway: they travel with every request.
+**How large can a payload be?** The finished token may be at most `maxTokenLength` characters (256 KB by default), and `sign` and `verify` use the same default, so about 190 KB of encoded claims. In the `binary` format a field of 64 KB or more uses a longer length prefix, and fields below that are encoded exactly as before. Keep tokens small anyway: they travel with every request.
 
 **Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec. The peer dependency entry is left over and will be removed.
 
