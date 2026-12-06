@@ -1,3 +1,5 @@
+import { isProvider, type KeyProvider } from './keyset-core.js'
+
 /**
  * Framework adapters shared by sealtok/middleware (Node) and sealtok/web (edge).
  * Parameterized by the entry's verify() and error class, so both use one implementation.
@@ -73,14 +75,14 @@ export interface KoaLikeContext { headers: Record<string, string | string[] | un
 export interface FetchLikeRequest { headers: { get(name: string): string | null } }
 export interface HonoLikeContext { req: { raw: FetchLikeRequest }; set(key: string, value: unknown): void }
 
-type VerifyFn<K, V> = (token: string, key: K | readonly K[], options: V & { complete: boolean }) => Promise<unknown>
+type VerifyFn<K, V> = (token: string, key: K | readonly K[] | KeyProvider<K>, options: V & { complete: boolean }) => Promise<unknown>
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function createAdapters<K extends { type: string }, V extends object>(verify: VerifyFn<K, V>, TokenError: abstract new (...a: any[]) => Error) {
   /** Build the per-request check once, when the middleware is created */
-  function compile<T>(key: K | readonly K[], options: AuthOptions<T, V>): (headers: HeaderReader) => Promise<T | undefined> {
-    const list: readonly K[] = Array.isArray(key) ? key : [key as K]
-    if (!list.length || list.some(k => !k || (k.type !== 'secret' && k.type !== 'public'))) throw new TypeError('sealtok middleware needs a secret or public key (or a list of them)')
+  function compile<T>(key: K | readonly K[] | KeyProvider<K>, options: AuthOptions<T, V>): (headers: HeaderReader) => Promise<T | undefined> {
+    const list: readonly K[] = isProvider(key) ? [] : Array.isArray(key) ? key : [key as K]
+    if ((!isProvider(key) && !list.length) || list.some(k => !k || (k.type !== 'secret' && k.type !== 'public'))) throw new TypeError('sealtok middleware needs a secret or public key (or a list of them)')
     const { cookie, getToken, optional, property, complete, authorize, ...rest } = options
     const vo = { ...rest, complete: !!complete } as unknown as V & { complete: boolean }
     const lookup = { cookie, getToken }
@@ -107,7 +109,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
    * or throws AuthError. Configuration mistakes (wrong key type) are thrown as TypeError.
    * Adapters prepare the options once; for many calls, build your own with these options in a closure.
    */
-  function authenticate<T = Record<string, unknown>>(headers: HeaderReader, key: K | readonly K[], options: AuthOptions<T, V> = {} as AuthOptions<T, V>): Promise<T | undefined> {
+  function authenticate<T = Record<string, unknown>>(headers: HeaderReader, key: K | readonly K[] | KeyProvider<K>, options: AuthOptions<T, V> = {} as AuthOptions<T, V>): Promise<T | undefined> {
     try {
       return compile(key, options)(headers)
     } catch (e) {
@@ -123,7 +125,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
   }
 
   /** Express middleware: `app.use(expressAuth(key))`; the payload is at `req.auth` */
-  function expressAuth<T = Record<string, unknown>>(key: K | readonly K[], options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
+  function expressAuth<T = Record<string, unknown>>(key: K | readonly K[] | KeyProvider<K>, options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
     const run = compile(key, options), prop = options.property ?? 'auth'
     return (req: NodeLikeReq, res: ExpressLikeRes, next: (err?: unknown) => void): void => {
       run(nodeHeaders(req.headers)).then(
@@ -142,7 +144,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
 
 
   /** Fastify hook: `app.addHook('preHandler', fastifyAuth(key))` or a route's `preHandler`; payload at `request.auth` */
-  function fastifyAuth<T = Record<string, unknown>>(key: K | readonly K[], options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
+  function fastifyAuth<T = Record<string, unknown>>(key: K | readonly K[] | KeyProvider<K>, options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
     const run = compile(key, options), prop = options.property ?? 'auth'
     return async (request: NodeLikeReq, reply: FastifyLikeReply): Promise<void> => {
       try {
@@ -159,7 +161,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
 
 
   /** Koa middleware: `app.use(koaAuth(key))`; the payload is `ctx.state.auth` */
-  function koaAuth<T = Record<string, unknown>>(key: K | readonly K[], options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
+  function koaAuth<T = Record<string, unknown>>(key: K | readonly K[] | KeyProvider<K>, options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
     const run = compile(key, options), prop = options.property ?? 'auth'
     return async (ctx: KoaLikeContext, next: () => Promise<unknown>): Promise<void> => {
       try {
@@ -191,7 +193,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
 
 
   /** Hono middleware: `app.use('/api/*', honoAuth(key))`; the payload is `c.get('auth')` */
-  function honoAuth<T = Record<string, unknown>>(key: K | readonly K[], options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
+  function honoAuth<T = Record<string, unknown>>(key: K | readonly K[] | KeyProvider<K>, options: AuthOptions<T, V> = {} as AuthOptions<T, V>) {
     const run = compile(key, options), prop = options.property ?? 'auth'
     return async (c: HonoLikeContext, next: () => Promise<void>): Promise<Response | void> => {
       try {
@@ -209,7 +211,7 @@ export function createAdapters<K extends { type: string }, V extends object>(ver
    * `export const GET = withAuth(key, async (req, auth) => Response.json(auth))`
    */
   function withAuth<T = Record<string, unknown>, Req extends FetchLikeRequest = Request, Rest extends unknown[] = unknown[]>(
-    key: K | readonly K[],
+    key: K | readonly K[] | KeyProvider<K>,
     handler: (req: Req, auth: T | undefined, ...rest: Rest) => Response | Promise<Response>,
     options: AuthOptions<T, V> = {} as AuthOptions<T, V>,
   ) {

@@ -9,6 +9,8 @@ import {
 } from './errors.js'
 import type { Algorithm, TimeValue, TokenHeader, TokenPayload } from './types/claims.js'
 
+import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
+export type { KeyProvider, KeySetOptions } from './keyset-core.js'
 import { createAdapters, type AuthOptions as CoreAuthOptions } from './auth-core.js'
 
 export type { TimeValue, TokenHeader, TokenPayload } from './types/claims.js'
@@ -26,7 +28,7 @@ export interface PrivateKey { readonly type: 'private'; readonly kind: 'ed25519'
 export interface PublicKey { readonly type: 'public'; readonly kind: 'ed25519'; readonly bytes: Uint8Array }
 export type SigningKey = SecretKey | PrivateKey
 export type VerifyingKey = SecretKey | PublicKey
-export type VerifyingKeys = VerifyingKey | readonly VerifyingKey[]
+export type VerifyingKeys = VerifyingKey | readonly VerifyingKey[] | KeyProvider<VerifyingKey>
 export type AnyKey = SecretKey | PrivateKey | PublicKey
 
 export interface SignOptions {
@@ -116,6 +118,12 @@ export const keys = {
   /** Serialize a key; the string is the same as keys.export() in Node */
   export(key: AnyKey): string {
     return PREFIX[key.type] + b64e(RAW.get(key) ?? key.bytes)
+  },
+
+  /** JSON body for a key set endpoint (public keys only, newest first) */
+  toKeySet(list: readonly PublicKey[]): { keys: string[] } {
+    if (!list.length || list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only')
+    return { keys: list.map((k) => keys.export(k)) }
   },
 
   /** Parse a key string from keys.export() (Node or web). ML-DSA keys are not supported here. */
@@ -335,6 +343,7 @@ const WRONG_KEY = new Set(['INVALID_SIGNATURE', 'ALGORITHM_MISMATCH'])
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: VerifyOptions & { complete?: false }): Promise<T>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: VerifyOptions & { complete: true }): Promise<DecodedToken<T>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: VerifyOptions = {}): Promise<T | DecodedToken<T>> {
+  if (isProvider(key)) return withProvider(key, (ks) => verify<T>(token, ks, options as VerifyOptions & { complete: true }), (e) => e instanceof SealtokError && WRONG_KEY.has(e.code))
   const list: readonly VerifyingKey[] = Array.isArray(key) ? key : [key as VerifyingKey]
   if (!list.length) throw new TypeError('verify() needs at least one key')
   for (let i = 0; ; i++) {
@@ -359,6 +368,11 @@ export function inspect<T = Record<string, unknown>>(token: string): DecodedToke
   } catch (e) {
     throw new MalformedTokenError(`Token decode failed: ${(e as Error).message}`)
   }
+}
+
+/** Public keys fetched from a URL serving `{ "keys": [...] }`, cached for `ttl` seconds. Ed25519 keys only on the web. */
+export function remoteKeys(url: string, options?: KeySetOptions): KeyProvider<VerifyingKey> {
+  return createRemoteKeys<VerifyingKey>(url, async (s) => (await keys.import(s)) as VerifyingKey, options)
 }
 
 // ---- middleware for Fetch-API runtimes (Hono, Next.js middleware/route handlers, Workers) ----

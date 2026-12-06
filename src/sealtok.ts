@@ -16,6 +16,8 @@ import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
 import { settings } from './algorithms/pool.js'
 import type { Algorithm, DecodedToken, TimeValue, TokenFormat, VerifyOptions } from './types/index.js'
 import { SealtokError } from './types/index.js'
+import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
+export type { KeyProvider, KeySetOptions } from './keyset-core.js'
 
 export type KeyKind = 'secret' | 'ed25519' | 'pq'
 
@@ -132,6 +134,12 @@ export const keys = {
     return p + base64UrlEncode(rawBytes(key))
   },
 
+  /** JSON body for a key set endpoint: serve it at a URL and point remoteKeys() at it. Public keys only, newest first. */
+  toKeySet(list: readonly PublicKey[]): { keys: string[] } {
+    if (!list.length || list.some((k) => k?.type !== 'public')) throw new TypeError('toKeySet() takes public keys only')
+    return { keys: list.map((k) => keys.export(k)) }
+  },
+
   /** Parse a string produced by keys.export() */
   import(str: string): AnyKey {
     for (const [tag, p] of Object.entries(PREFIX)) {
@@ -177,10 +185,19 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
 }
 
 /** One key, or several tried in order (key rotation: put the current key first). */
-export type VerifyingKeys = VerifyingKey | readonly VerifyingKey[]
+export type VerifyingKeys = VerifyingKey | readonly VerifyingKey[] | KeyProvider<VerifyingKey>
 
 /** Errors that mean "not this key"; anything else (expired, wrong audience…) is final. */
 const WRONG_KEY = new Set(['INVALID_SIGNATURE', 'ALGORITHM_MISMATCH'])
+const wrongKey = (e: unknown): boolean => e instanceof SealtokError && WRONG_KEY.has(e.code)
+
+/**
+ * Public keys fetched from a URL serving `{ "keys": [...] }` (see keys.toKeySet), cached for `ttl` seconds.
+ * Pass the result to verify() or the middleware in place of a key.
+ */
+export function remoteKeys(url: string, options?: KeySetOptions): KeyProvider<VerifyingKey> {
+  return createRemoteKeys<VerifyingKey>(url, (s) => keys.import(s) as VerifyingKey, options)
+}
 
 function checkKey(key: VerifyingKey): void {
   if (!key || (key.type !== 'secret' && key.type !== 'public')) throw new TypeError('verify() needs a secret or public key')
@@ -202,6 +219,7 @@ function verifyOne<T>(token: string, key: VerifyingKey, rest: Omit<SealtokVerify
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
+  if (isProvider(key)) return withProvider(key, (ks) => verify<T>(token, ks, options as SealtokVerifyOptions & { complete: true }), wrongKey)
   const { complete, ...rest } = options
   let decoded: DecodedToken<T>
   if (Array.isArray(key)) {
