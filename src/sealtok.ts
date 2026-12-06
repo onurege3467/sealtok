@@ -15,6 +15,7 @@ import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
 import { settings } from './algorithms/pool.js'
 import type { Algorithm, DecodedToken, TimeValue, TokenFormat, VerifyOptions } from './types/index.js'
+import { SealtokError } from './types/index.js'
 
 export type KeyKind = 'secret' | 'ed25519' | 'pq'
 
@@ -174,18 +175,50 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
   return token
 }
 
-/** Verify a token and return its payload (or the full decoded token with `complete: true`). */
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
-export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKey, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
+/** One key, or several tried in order (key rotation: put the current key first). */
+export type VerifyingKeys = VerifyingKey | readonly VerifyingKey[]
+
+/** Errors that mean "not this key"; anything else (expired, wrong audience…) is final. */
+const WRONG_KEY = new Set(['INVALID_SIGNATURE', 'ALGORITHM_MISMATCH'])
+
+function checkKey(key: VerifyingKey): void {
   if (!key || (key.type !== 'secret' && key.type !== 'public')) throw new TypeError('verify() needs a secret or public key')
-  const { complete, ...rest } = options
+}
+
+function verifyOne<T>(token: string, key: VerifyingKey, rest: Omit<SealtokVerifyOptions, 'complete'>): Promise<DecodedToken<T>> {
   const kind = kindOf(key)
-  const decoded = await Token.verify<T>(token, {
+  return Token.verify<T>(token, {
     ...rest,
     algorithms: kind === 'secret' ? ['v1.local', 'v2.local'] : [ALG[kind]],
     ...(key.type === 'secret' ? { secret: prepared(key) } : { publicKey: prepared(key) }),
   })
+}
+
+/**
+ * Verify a token and return its payload (or the full decoded token with `complete: true`).
+ * Pass a list of keys to rotate: each is tried in order until one matches.
+ */
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
+export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
+  const { complete, ...rest } = options
+  let decoded: DecodedToken<T>
+  if (Array.isArray(key)) {
+    if (!key.length) throw new TypeError('verify() needs at least one key')
+    key.forEach(checkKey)
+    let i = 0
+    for (;;) {
+      try {
+        decoded = await verifyOne<T>(token, key[i]!, rest)
+        break
+      } catch (e) {
+        if (++i === key.length || !(e instanceof SealtokError && WRONG_KEY.has(e.code))) throw e
+      }
+    }
+  } else {
+    checkKey(key as VerifyingKey)
+    decoded = await verifyOne<T>(token, key as VerifyingKey, rest)
+  }
   return complete ? decoded : (decoded.payload.data as T)
 }
 

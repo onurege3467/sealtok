@@ -49,7 +49,7 @@ describe('sealtok public API', () => {
 
   it('rejects wrong keys and wrong key roles', async () => {
     const token = await sign({ a: 1 }, keys.secret())
-    await expect(verify(token, keys.secret())).rejects.toThrow(InvalidTokenError)
+    await expect(verify(token, keys.secret())).rejects.toMatchObject({ code: "INVALID_SIGNATURE" })
     const { privateKey } = await keys.pair()
     // @ts-expect-error private key is not a verifying key
     await expect(verify(token, privateKey)).rejects.toThrow(TypeError)

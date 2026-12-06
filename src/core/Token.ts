@@ -140,7 +140,12 @@ export class Token {
       let body: Buffer
       if (CryptoEngine.isLocal(tokenAlgorithm)) {
         if (part1.length !== HEADER_LEN) throw new InvalidTokenError('Invalid token header')
-        body = AES256GCM.decryptSync(part2, resolveSecret(options.secret), headerBytes)
+        const secret = resolveSecret(options.secret)
+        try {
+          body = AES256GCM.decryptSync(part2, secret, headerBytes)
+        } catch {
+          throw new InvalidSignatureError() // a wrong key and a forged token look the same: the GCM tag fails
+        }
       } else {
         const valid = await new CryptoEngine(tokenAlgorithm).verify(part1, part2, resolveKey(options.publicKey, 'Public key'))
         if (!valid) throw new InvalidSignatureError()

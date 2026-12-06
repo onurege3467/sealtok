@@ -232,6 +232,8 @@ full.header    // { version: 'v2', purpose: 'local', format: 'binary' }
 full.payload   // { iss, sub, aud, exp, nbf, iat, jti, data }
 ```
 
+`key` can also be a list of keys for rotation (see [Key rotation](#key-rotation)).
+
 Encrypted tokens sealed with the legacy `v1.local` label are also accepted by a secret key; the encryption is identical.
 
 ## Inspecting
@@ -537,20 +539,17 @@ await verify(token, pub, { issuer: 'auth' })
 
 ### Key rotation
 
+Pass a list of keys; they are tried in order, so put the current key first. A list can mix secret and public keys.
+
 ```ts
-import { verify, keys, InvalidTokenError } from 'sealtok'
-
 const current = keys.secret(process.env.SEALTOK_SECRET!)
-const previous = process.env.SEALTOK_SECRET_OLD ? keys.secret(process.env.SEALTOK_SECRET_OLD) : null
+const previous = keys.secret(process.env.SEALTOK_SECRET_OLD!)
 
-async function verifyAny(token: string) {
-  try { return await verify(token, current) }
-  catch (err) {
-    if (!previous || !(err instanceof InvalidTokenError)) throw err
-    return verify(token, previous)
-  }
-}
+const data = await verify(token, [current, previous])
+app.use(expressAuth([current, previous]))   // the middleware takes the same list
 ```
+
+Only a wrong key moves on to the next one. If a key matches but the token is expired or has the wrong audience, that error is thrown straight away.
 
 Sign with the new key only. Remove the old key once the longest token lifetime has passed.
 

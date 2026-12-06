@@ -7,7 +7,7 @@
  * `cookie` is set. Failures answer 401 (403 when `authorize` refuses) with an
  * RFC 6750 `WWW-Authenticate` header.
  */
-import { verify, SealtokError, type VerifyingKey, type VerifyOptions } from 'sealtok'
+import { verify, SealtokError, type VerifyingKey, type VerifyingKeys, type VerifyOptions } from 'sealtok'
 
 export interface AuthOptions<T = Record<string, unknown>> extends Omit<VerifyOptions, 'complete'> {
   /** Also read the token from this cookie when there is no Authorization header */
@@ -70,8 +70,9 @@ export function tokenFrom(headers: HeaderReader, options: Pick<AuthOptions, 'coo
 }
 
 /** Build the per-request check once, when the middleware is created */
-function compile<T>(key: VerifyingKey, options: AuthOptions<T>): (headers: HeaderReader) => Promise<T | undefined> {
-  if (!key || (key.type !== 'secret' && key.type !== 'public')) throw new TypeError('sealtok/middleware needs a secret or public key')
+function compile<T>(key: VerifyingKeys, options: AuthOptions<T>): (headers: HeaderReader) => Promise<T | undefined> {
+  const list: readonly VerifyingKey[] = Array.isArray(key) ? key : [key as VerifyingKey]
+  if (!list.length || list.some(k => !k || (k.type !== 'secret' && k.type !== 'public'))) throw new TypeError('sealtok/middleware needs a secret or public key (or a list of them)')
   const { cookie, getToken, optional, property, complete, authorize, ...rest } = options
   const vo = { ...rest, complete: !!complete } as VerifyOptions & { complete: true }
   const lookup = { cookie, getToken }
@@ -98,7 +99,7 @@ function compile<T>(key: VerifyingKey, options: AuthOptions<T>): (headers: Heade
  * or throws AuthError. Configuration mistakes (wrong key type) are thrown as TypeError.
  * Adapters prepare the options once; for many calls, build your own with these options in a closure.
  */
-export function authenticate<T = Record<string, unknown>>(headers: HeaderReader, key: VerifyingKey, options: AuthOptions<T> = {}): Promise<T | undefined> {
+export function authenticate<T = Record<string, unknown>>(headers: HeaderReader, key: VerifyingKeys, options: AuthOptions<T> = {}): Promise<T | undefined> {
   try {
     return compile(key, options)(headers)
   } catch (e) {
@@ -116,7 +117,7 @@ function nodeHeaders(h: Record<string, string | string[] | undefined>): HeaderRe
 }
 
 /** Express middleware: `app.use(expressAuth(key))`; the payload is at `req.auth` */
-export function expressAuth<T = Record<string, unknown>>(key: VerifyingKey, options: AuthOptions<T> = {}) {
+export function expressAuth<T = Record<string, unknown>>(key: VerifyingKeys, options: AuthOptions<T> = {}) {
   const run = compile(key, options), prop = options.property ?? 'auth'
   return (req: NodeLikeReq, res: ExpressLikeRes, next: (err?: unknown) => void): void => {
     run(nodeHeaders(req.headers)).then(
@@ -136,7 +137,7 @@ export function expressAuth<T = Record<string, unknown>>(key: VerifyingKey, opti
 interface FastifyLikeReply { code(status: number): FastifyLikeReply; header(name: string, value: string): FastifyLikeReply; send(body: unknown): unknown }
 
 /** Fastify hook: `app.addHook('preHandler', fastifyAuth(key))` or a route's `preHandler`; payload at `request.auth` */
-export function fastifyAuth<T = Record<string, unknown>>(key: VerifyingKey, options: AuthOptions<T> = {}) {
+export function fastifyAuth<T = Record<string, unknown>>(key: VerifyingKeys, options: AuthOptions<T> = {}) {
   const run = compile(key, options), prop = options.property ?? 'auth'
   return async (request: NodeLikeReq, reply: FastifyLikeReply): Promise<void> => {
     try {
@@ -154,7 +155,7 @@ export function fastifyAuth<T = Record<string, unknown>>(key: VerifyingKey, opti
 interface KoaLikeContext { headers: Record<string, string | string[] | undefined>; state: Record<string, any>; status: number; body: unknown; set(name: string, value: string): void }
 
 /** Koa middleware: `app.use(koaAuth(key))`; the payload is `ctx.state.auth` */
-export function koaAuth<T = Record<string, unknown>>(key: VerifyingKey, options: AuthOptions<T> = {}) {
+export function koaAuth<T = Record<string, unknown>>(key: VerifyingKeys, options: AuthOptions<T> = {}) {
   const run = compile(key, options), prop = options.property ?? 'auth'
   return async (ctx: KoaLikeContext, next: () => Promise<unknown>): Promise<void> => {
     try {
@@ -188,7 +189,7 @@ function errorResponse(e: AuthError): Response {
 interface HonoLikeContext { req: { raw: FetchLikeRequest }; set(key: string, value: unknown): void }
 
 /** Hono middleware: `app.use('/api/*', honoAuth(key))`; the payload is `c.get('auth')` */
-export function honoAuth<T = Record<string, unknown>>(key: VerifyingKey, options: AuthOptions<T> = {}) {
+export function honoAuth<T = Record<string, unknown>>(key: VerifyingKeys, options: AuthOptions<T> = {}) {
   const run = compile(key, options), prop = options.property ?? 'auth'
   return async (c: HonoLikeContext, next: () => Promise<void>): Promise<Response | void> => {
     try {
@@ -206,7 +207,7 @@ export function honoAuth<T = Record<string, unknown>>(key: VerifyingKey, options
  * `export const GET = withAuth(key, async (req, auth) => Response.json(auth))`
  */
 export function withAuth<T = Record<string, unknown>, Req extends FetchLikeRequest = Request, Rest extends unknown[] = unknown[]>(
-  key: VerifyingKey,
+  key: VerifyingKeys,
   handler: (req: Req, auth: T | undefined, ...rest: Rest) => Response | Promise<Response>,
   options: AuthOptions<T> = {},
 ) {

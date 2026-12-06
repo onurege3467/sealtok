@@ -20,6 +20,7 @@ export {
   type PublicKey,
   type SigningKey,
   type VerifyingKey,
+  type VerifyingKeys,
   type AnyKey,
   type SignOptions,
   type SealtokVerifyOptions as VerifyOptions,
