@@ -4,7 +4,7 @@ import express from 'express'
 import Fastify from 'fastify'
 import { Hono } from 'hono'
 import { sign, keys, MemoryStore, RevocationManager, verify } from '../src/index.js'
-import { expressAuth, fastifyAuth, honoAuth, withAuth, tokenFrom, authenticate, AuthError } from '../src/middleware.js'
+import { expressAuth, fastifyAuth, koaAuth, honoAuth, withAuth, tokenFrom, authenticate, AuthError } from '../src/middleware.js'
 
 const key = keys.secret()
 const store = new MemoryStore({ autoCleanupInterval: 0 })
@@ -121,5 +121,93 @@ describe('core helpers', () => {
   })
   it('AuthError challenge escapes quotes', () => {
     expect(new AuthError('a "b"', 'invalid_token').challenge).toBe(`Bearer error="invalid_token", error_description="a 'b'"`)
+  })
+})
+
+describe('koa', () => {
+  let url: string, server: any
+  beforeAll(async () => {
+    const Koa = (await import('koa')).default
+    const app = new Koa()
+    app.use(koaAuth(key, opts) as any)
+    app.use((ctx) => { ctx.body = { auth: ctx.state.auth } })
+    server = app.listen(0); await new Promise((r) => server.once('listening', r))
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  })
+  afterAll(() => new Promise((r) => server.close(r)))
+  for (const c of cases()) it(c.name, async () => check(await fetch(url, { headers: c.headers }), c))
+})
+
+describe('authorize and complete, on every adapter', () => {
+  const admin = sign({ userId: 'a', role: 'admin' }, key, { subject: 'a', jti: 'j-a' })
+  const user = sign({ userId: 'u', role: 'user' }, key)
+  const isAdmin = (a: { role?: string }) => a.role === 'admin'
+  const isAdminAsync = async (a: { role?: string }) => { await new Promise((r) => setTimeout(r, 1)); return a.role === 'admin' }
+
+  // Each adapter as a function: (options, headers) -> { status, body, www }
+  type Run = (o: any, h: Record<string, string>) => Promise<{ status: number; body: any; www: string | null }>
+  const fromFetch = async (r: Response) => ({ status: r.status, body: await r.json(), www: r.headers.get('www-authenticate') })
+  const adapters: Record<string, Run> = {
+    express: async (o, h) => {
+      const app = express(); app.get('/', expressAuth(key, o), (req: any, res) => res.json({ auth: req.auth }))
+      const s = app.listen(0); await new Promise((r) => s.once('listening', r))
+      try { return await fromFetch(await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/`, { headers: h })) } finally { s.close() }
+    },
+    fastify: async (o, h) => {
+      const app = Fastify(); app.get('/', { preHandler: fastifyAuth(key, o) }, async (req: any) => ({ auth: req.auth }))
+      const r = await app.inject({ url: '/', headers: h }); await app.close()
+      return { status: r.statusCode, body: r.json(), www: (r.headers['www-authenticate'] as string) ?? null }
+    },
+    koa: async (o, h) => {
+      const Koa = (await import('koa')).default; const app = new Koa()
+      app.use(koaAuth(key, o) as any); app.use((ctx) => { ctx.body = { auth: ctx.state.auth } })
+      const s = app.listen(0); await new Promise((r) => s.once('listening', r))
+      try { return await fromFetch(await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/`, { headers: h })) } finally { s.close() }
+    },
+    hono: async (o, h) => {
+      const app = new Hono(); app.use('/', honoAuth(key, o) as any); app.get('/', (c: any) => c.json({ auth: c.get('auth') }))
+      return fromFetch(await app.request('/', { headers: h }))
+    },
+    withAuth: async (o, h) => fromFetch(await withAuth(key, async (_r: Request, auth) => Response.json({ auth }), o)(new Request('http://x/', { headers: h }))),
+  }
+
+  for (const [name, run] of Object.entries(adapters)) {
+    it(`${name}: authorize lets an admin through`, async () => {
+      const r = await run({ authorize: isAdmin }, { authorization: `Bearer ${await admin}` })
+      expect(r.status).toBe(200); expect(r.body.auth.role).toBe('admin')
+    })
+    it(`${name}: authorize refuses with 403 insufficient_scope`, async () => {
+      const r = await run({ authorize: isAdmin }, { authorization: `Bearer ${await user}` })
+      expect(r.status).toBe(403); expect(r.body.error).toBe('insufficient_scope')
+      expect(r.www).toMatch(/^Bearer error="insufficient_scope"/)
+    })
+    it(`${name}: async authorize`, async () => {
+      expect((await run({ authorize: isAdminAsync }, { authorization: `Bearer ${await user}` })).status).toBe(403)
+      expect((await run({ authorize: isAdminAsync }, { authorization: `Bearer ${await admin}` })).status).toBe(200)
+    })
+    it(`${name}: a bad token is 401 before authorize runs`, async () => {
+      let called = false
+      const r = await run({ authorize: () => (called = true) }, { authorization: 'Bearer x.y' })
+      expect(r.status).toBe(401); expect(called).toBe(false)
+    })
+    it(`${name}: complete stores registered claims`, async () => {
+      const r = await run({ complete: true }, { authorization: `Bearer ${await admin}` })
+      expect(r.status).toBe(200)
+      expect(r.body.auth.payload).toMatchObject({ sub: 'a', jti: 'j-a', data: { role: 'admin' } })
+      expect(typeof r.body.auth.payload.exp).toBe('number')
+    })
+    it(`${name}: authorize sees the decoded token with complete`, async () => {
+      const r = await run({ complete: true, authorize: (d: any) => d.payload.sub === 'a' }, { authorization: `Bearer ${await admin}` })
+      expect(r.status).toBe(200)
+    })
+  }
+
+  it('a wrong key fails when the middleware is created, not per request', () => {
+    for (const f of [expressAuth, fastifyAuth, koaAuth, honoAuth]) expect(() => f({} as any)).toThrow(TypeError)
+    expect(() => withAuth({} as any, async () => new Response())).toThrow(TypeError)
+  })
+  it('an exception inside authorize is not turned into 401/403', async () => {
+    const h = withAuth(key, async () => new Response('ok'), { authorize: () => { throw new Error('db down') } })
+    await expect(h(new Request('http://x', { headers: { authorization: `Bearer ${good}` } }))).rejects.toThrow('db down')
   })
 })
