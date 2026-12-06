@@ -196,7 +196,6 @@ await sign({ role: 'admin' }, key, {
   issuer: 'auth.example.com',
   audience: ['api', 'admin'],
   subject: 'user-42',
-  jti: () => crypto.randomUUID(),
 })
 ```
 
@@ -224,6 +223,7 @@ const data = await verify(token, key, options?)
 | `requireExpiration` | `boolean` | `true` | Reject tokens without `exp`. Tokens from `sign` always have one. |
 | `maxTokenLength` | `number` (chars) | `262144` | Reject longer tokens before decoding. |
 | `complete` | `boolean` | `false` | Return `{ header, payload, signature, raw }` instead of only the data. |
+| `schema` | Standard Schema | none | Check the payload's shape (see [below](#checking-the-payload-shape)). |
 | `revocationStore` | store | none | Check revocation after every other check passes. |
 | `skipRevocationCheck` | `boolean` | `false` | Skip the store for this call. |
 | `identifierConfig` | `IdentifierConfig` | store's config | Override how revocation identifiers are read for this call. |
@@ -260,7 +260,7 @@ const { header, payload } = inspect(token)
 
 `inspect` reads a **signed** token's claims without checking the signature. Use it for logging, debugging, or to pick a key by `iss` before you verify. **Never base a decision on what it returns.** Anyone can create a token that `inspect` accepts.
 
-Encrypted tokens cannot be inspected; `inspect` throws `InvalidTokenError`. A malformed token also throws `InvalidTokenError` after work that grows linearly with its size.
+Encrypted tokens cannot be inspected; `inspect` throws `InvalidTokenError`. A malformed token throws `MalformedTokenError` (a subclass of it) after work that grows linearly with its size.
 
 ## Errors
 
@@ -401,8 +401,8 @@ import { MemoryStore, RevocationManager } from 'sealtok'
 const store = new MemoryStore()
 const revocation = new RevocationManager({ store })
 
-// Issue tokens with a jti so they can be revoked one by one
-const token = await sign({ userId: 'u1', sessionId: 's1' }, key, { jti: () => crypto.randomUUID() })
+// Every token has a jti (a random UUID), so it can be revoked on its own
+const token = await sign({ userId: 'u1', sessionId: 's1' }, key)
 
 // Logout: revoke a token you have already verified
 await revocation.revokeToken(await verify(token, key, { complete: true }), 'logout')
@@ -619,13 +619,7 @@ export async function auth(req, res, next) {
 
 ### Access and refresh tokens
 
-```ts
-const access  = await sign({ uid }, key, { expiresIn: '15m', audience: 'api' })
-const refresh = await sign({ uid, sessionId }, key, { expiresIn: '30d', audience: 'refresh', jti: () => crypto.randomUUID() })
-
-// Use different audiences so neither token is accepted in place of the other
-await verify(refresh, key, { audience: 'refresh', revocationStore: store })
-```
+Use [`createSessions`](#sessions-and-refresh-tokens): it handles rotation, reuse detection and logout. To build it yourself, give the two tokens different audiences so neither is accepted in place of the other, and check revocation on refresh.
 
 ### Issuer and verifier on different services
 
@@ -664,8 +658,10 @@ Encrypted and Ed25519 tokens fit easily in a cookie. Set `HttpOnly`, `Secure` an
 ```ts
 // Functions
 sign<T>(payload: T, key: SecretKey | PrivateKey, options?: SignOptions): Promise<string>
-verify<T>(token: string, key: SecretKey | PublicKey, options?: VerifyOptions): Promise<T>
-verify<T>(token: string, key: SecretKey | PublicKey, options: VerifyOptions & { complete: true }): Promise<DecodedToken<T>>
+verify<T>(token: string, key: VerifyingKeys, options?: VerifyOptions): Promise<T>
+verify<T>(token: string, key: VerifyingKeys, options: VerifyOptions & { complete: true }): Promise<DecodedToken<T>>
+verify(token: string, key: VerifyingKeys, options: VerifyOptions & { schema: S }): Promise<InferOutput<S>>
+// VerifyingKeys: a SecretKey or PublicKey, a list of them (rotation), or remoteKeys(url)
 inspect<T>(token: string): DecodedToken<T>
 
 // Keys
@@ -677,7 +673,7 @@ keys.export(key: AnyKey): string
 keys.import(str: string): AnyKey
 configure(options: { threads?: boolean }): void   // threads: true by default
 keys.toKeySet(publicKeys): { keys: string[] }
-remoteKeys(url, { ttl?, minRefresh?, headers?, fetch? }): KeyProvider   // usable wherever a key is
+remoteKeys(url, { ttl?, minRefresh?, timeout?, headers?, fetch?, allowInsecure? }): KeyProvider   // usable wherever a key is
 
 // sealtok/middleware
 expressAuth(key, options?)   fastifyAuth(key, options?)   koaAuth(key, options?)   honoAuth(key, options?)
@@ -694,7 +690,7 @@ createSessions({ key, store, verifyKey?, accessTtl?, refreshTtl?, issuer?, audie
 
 // Errors
 SealtokError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError,
-AlgorithmMismatchError, TokenExpiredError, TokenNotBeforeError, TokenRevokedError, TokenReusedError
+AlgorithmMismatchError, TokenExpiredError, TokenNotBeforeError, TokenRevokedError, TokenReusedError, SchemaError
 
 // Types
 KeyKind, SecretKey, PrivateKey, PublicKey, SigningKey, VerifyingKey, AnyKey,
@@ -712,7 +708,7 @@ The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these 
 
 ### From sealtok 1.x to 2.0
 
-Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check these four things:
+Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check these changes:
 
 | 1.x | 2.0 |
 |---|---|
@@ -725,7 +721,13 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 | A custom `RevocationStore` subclass | Gets a default `consume()` that is one-at-a-time inside one process. If several processes share your store, override `consume()` with an atomic check-and-mark (like SQLite's `INSERT OR IGNORE` or Redis `SET NX`), or two servers can both accept the same refresh token. |
 | A refresh token from `createSessions` passed to plain `verify` | Refused with `ClaimError` unless `audience` includes `'sealtok:refresh'` |
 
-If 1.x services verify tokens signed with the same key, give them an `audience` before you start issuing 2.0 sessions: a 1.x `verify` without one does not know to refuse refresh tokens. Also stop any 1.x process from running `cleanup()` on a SQLite database that 2.0 sessions use: 1.x cleanup can delete a session's logout marker early.
+If 1.x services verify tokens signed with the same key, a 1.x `verify` without `audience` does not know to refuse 2.0 refresh tokens. Roll out in this order:
+
+1. Give access tokens an audience everywhere they are issued: `createSessions({ audience: 'api' })`, and `sign(…, { audience: 'api' })` for tokens you sign yourself.
+2. Wait until every token issued without that audience has expired (your longest `expiresIn`), or replace those tokens.
+3. Only then make the 1.x verifiers require it: `verify(token, key, { audience: 'api' })`. Requiring it earlier rejects the older tokens.
+
+Also stop any 1.x process from running `cleanup()` on a SQLite database that 2.0 sessions use: 1.x cleanup can delete a session's logout marker early.
 
 New in 2.0: [key lists for rotation](#key-rotation), [public keys shared over HTTP](#sharing-public-keys-between-services), [sessions with refresh tokens](#sessions-and-refresh-tokens), [payload schemas](#checking-the-payload-shape) (Zod, Valibot, ArkType), [`sealtok/web`](#edge-and-browsers) with edge middleware, and [framework middleware](#frameworks).
 
@@ -781,13 +783,13 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 
 **Is a number in `expiresIn` seconds or milliseconds?** Seconds, since 2.0, as in JWT: `expiresIn: 60` is one minute. In 1.x it was milliseconds, so check numeric values when you upgrade. Strings such as `'15m'` mean the same in both.
 
-**Does it work in browsers, Deno or Bun?** It targets Node.js and uses `node:crypto`. Bun and Deno's Node compatibility layer may work but are not tested.
+**Does it work in browsers, Deno or Bun?** Yes, through [`sealtok/web`](#edge-and-browsers) (secret keys and Ed25519). The main entry needs `node:crypto`; Bun runs it too.
 
 **How large can a payload be?** The finished token may be at most `maxTokenLength` characters (256 KB by default), and `sign` and `verify` use the same default, so about 190 KB of encoded claims. In the `binary` format a field of 64 KB or more uses a longer length prefix, and fields below that are encoded exactly as before. Keep tokens small anyway: they travel with every request.
 
 **Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec.
 
-**What about Edge runtimes?** Not supported yet, because they lack `node:crypto`.
+**What about Edge runtimes?** Use [`sealtok/web`](#edge-and-browsers): Cloudflare Workers, Vercel Edge and Next.js middleware, with the same tokens and an edge middleware.
 
 ## Development
 
