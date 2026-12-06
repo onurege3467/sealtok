@@ -20,6 +20,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': './src',
+      // sealtok/middleware imports the package by name; tests use the source
+      sealtok: new URL('./src/index.ts', import.meta.url).pathname,
     },
   },
 })

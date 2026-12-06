@@ -50,6 +50,7 @@ For most apps, that is all you need.
 - [Verifying](#verifying)
 - [Inspecting](#inspecting)
 - [Errors](#errors)
+- [Frameworks](#frameworks)
 - [Revocation](#revocation)
 - [Token format](#token-format)
 - [Security model](#security-model)
@@ -271,6 +272,38 @@ try {
 ```
 
 To avoid giving attackers hints, reply with one generic 401 and log `err.code` on the server.
+
+## Frameworks
+
+`sealtok/middleware` checks the token of each request in Express, Fastify, Hono and any Fetch-API handler (Next.js route handlers, Bun, Deno). It has no framework dependency and adds about 2 KB.
+
+```ts
+import { expressAuth, fastifyAuth, honoAuth, withAuth } from 'sealtok/middleware'
+
+// Express: the payload is req.auth
+app.get('/me', expressAuth(key), (req, res) => res.json(req.auth))
+
+// Fastify: the payload is request.auth
+app.get('/me', { preHandler: fastifyAuth(key) }, async (request) => request.auth)
+
+// Hono: the payload is c.get('auth')
+app.use('/api/*', honoAuth(key))
+
+// Next.js App Router (app/api/me/route.ts), Bun.serve, Deno.serve
+export const GET = withAuth(key, async (req, auth) => Response.json(auth))
+```
+
+The token is read from `Authorization: Bearer <token>`, then from a cookie if you name one. A missing or invalid token gets `401` with a JSON body (`{ error, message }`) and an RFC 6750 `WWW-Authenticate` header, before your handler runs.
+
+| Option | Default | Effect |
+|---|---|---|
+| `cookie` | none | Also read the token from this cookie. The header wins when both are present. |
+| `optional` | `false` | Let requests without a token through with `auth` undefined. A bad token still gets `401`. |
+| `property` | `'auth'` | Where the payload is stored (`req.user`, `c.get('user')`, …). |
+| `getToken` | none | `(header) => string \| undefined`: read the token from anywhere else, such as `header('x-api-key')`. |
+| any `verify` option | | `issuer`, `audience`, `maxAge`, `revocationStore`, … are passed to `verify`. |
+
+`authenticate(header, key, options?)` is the framework-free core: it returns the payload or throws `AuthError` (`status`, `challenge`, `body`), for adapters of your own. A wrong key type is a programming error and is thrown, not turned into a `401`.
 
 ## Revocation
 
@@ -530,6 +563,11 @@ keys.publicOf(key: PrivateKey): PublicKey
 keys.export(key: AnyKey): string
 keys.import(str: string): AnyKey
 configure(options: { threads?: boolean }): void   // threads: true by default
+
+// sealtok/middleware
+expressAuth(key, options?)   fastifyAuth(key, options?)   honoAuth(key, options?)
+withAuth(key, handler, options?)   authenticate(header, key, options?)   tokenFrom(header, options?)
+AuthError, type AuthOptions
 
 // Revocation
 new MemoryStore(config?) / new SQLiteStore(config?) / new RedisStore(config?)

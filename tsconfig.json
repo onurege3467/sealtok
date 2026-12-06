@@ -27,7 +27,8 @@
     "rootDir": "./src",
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "sealtok": ["src/index.ts"]
     }
   },
   "include": ["src/**/*"],
