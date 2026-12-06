@@ -81,18 +81,24 @@ export function createSessions(options: SessionOptions): Sessions {
       const t = await verify<{ sid: string; d: Record<string, unknown> }>(token, vk, { audience: REFRESH_AUD, issuer, complete: true })
       const { sid, d } = t.payload.data!
       const { jti, exp, sub } = t.payload
-      if (await store.isSessionRevoked(sid)) throw new TokenRevokedError(jti!, new Date(), 'session revoked', 'session')
-      // The same user / composite checks an access token of this session would get (revokeAllForUser ends refreshes too).
+      // The same user / composite / session checks an access token of this session would get (revokeAllForUser ends refreshes too).
       // The refresh jti is left out: a spent one is reuse, handled below.
       const shadow = { ...t, payload: { ...t.payload, jti: undefined, data: { ...d, sid } } } as DecodedToken
-      if (await manager.checkRevoked(shadow, (store as unknown as { identifierConfig?: IdentifierConfig }).identifierConfig)) {
-        throw new TokenRevokedError(jti!, new Date(), 'user or session revoked')
+      const idConfig = (store as unknown as { identifierConfig?: IdentifierConfig }).identifierConfig
+      const ensureLive = async (): Promise<void> => {
+        if ((await store.isSessionRevoked(sid)) || (await manager.checkRevoked(shadow, idConfig))) {
+          throw new TokenRevokedError(jti!, new Date(), 'user or session revoked')
+        }
       }
+      await ensureLive()
       if (!(await store.consume(jti!, exp!, sid))) {
         await store.revokeSession(sid, 'refresh token reused')
         throw new TokenReusedError(sid)
       }
-      return pair(d, sid, sub)
+      const next = await pair(d, sid, sub)
+      // A logout that landed while we were signing must not hand out a fresh pair
+      await ensureLive()
+      return next
     },
 
     async verify<T>(token: string) {

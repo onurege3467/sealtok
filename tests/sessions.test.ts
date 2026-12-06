@@ -32,11 +32,14 @@ describe.each(Object.entries(stores))('sessions (%s)', (_, mk) => {
     await expect(s.verify(p2.access)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
   })
 
-  it('concurrent refresh: exactly one wins', async () => {
+  it('concurrent refresh with one token: one consume wins, reuse is detected, the session ends', async () => {
     const s = createSessions({ key: secret, store: mk() })
     const p = await s.issue({ u: 1 })
     const r = await Promise.allSettled([s.refresh(p.refresh), s.refresh(p.refresh), s.refresh(p.refresh)])
-    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    const errs = r.map(x => (x.status === 'rejected' ? (x.reason as any).code : 'ok'))
+    expect(errs.filter(c => c === 'TOKEN_REUSED')).toHaveLength(2) // exactly one consume succeeded
+    expect(errs).not.toContain('ok')                                 // and it gets no pair from a now-revoked session
+    await expect(s.verify(p.access)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
   })
 
   it('revoke() logs the session out', async () => {

@@ -128,3 +128,14 @@ describe('web', () => {
     expect(Buffer.from(d.signature).toString('base64url')).toBe(t.split('.')[1])
   })
 })
+
+describe('third review', () => {
+  it('a logout during refresh signing returns no new pair', async () => {
+    const store = new MemoryStore({ autoCleanupInterval: 0 })
+    const s = createSessions({ key: k, store })
+    const p = await s.issue({ u: 1 })
+    const consume = store.consume.bind(store)
+    store.consume = async (...a: Parameters<typeof consume>) => { const r = await consume(...a); await store.revokeSession(p.sessionId); return r }
+    await expect(s.refresh(p.refresh)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
+  })
+})
