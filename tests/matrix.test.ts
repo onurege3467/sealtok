@@ -164,7 +164,7 @@ describe('time claims: kind × format × offset', () => {
   for (const kind of KINDS) for (const format of FORMATS) for (const [label, ttl, later, tol, want] of cases) {
     it(`${kind} / ${format} / ${label}`, async () => {
       vi.useFakeTimers({ now: T0, toFake: ['Date'] })
-      const t = await sign({ a: 1 }, K[kind].s, { format, expiresIn: `${ttl}s` }) // a bare number means ms
+      const t = await sign({ a: 1 }, K[kind].s, { format, expiresIn: ttl }) // a number is seconds
       vi.setSystemTime(T0 + later * 1000)
       const p = verify(t, K[kind].v, { clockTolerance: tol })
       if (want === 'ok') await expect(p).resolves.toEqual({ a: 1 })
@@ -174,14 +174,14 @@ describe('time claims: kind × format × offset', () => {
   for (const kind of KINDS) for (const [nbf, later, ok] of [[60, 0, false], [60, 59, false], [60, 60, true], [60, 120, true]] as const) {
     it(`${kind} / notBefore ${nbf}s, checked after ${later}s`, async () => {
       vi.useFakeTimers({ now: T0, toFake: ['Date'] })
-      const t = await sign({}, K[kind].s, { notBefore: nbf * 1000 }) // ms
+      const t = await sign({}, K[kind].s, { notBefore: nbf }) // seconds
       vi.setSystemTime(T0 + later * 1000)
       const p = verify(t, K[kind].v)
       if (ok) await expect(p).resolves.toEqual({})
       else await expect(p).rejects.toBeInstanceOf(TokenNotBeforeError)
     })
   }
-  for (const kind of KINDS) for (const [maxAge, later, ok] of [['10m', 300, true], ['10m', 700, false], [60_000, 59, true], [60_000, 120, false], ['1m', 59, true]] as const) {
+  for (const kind of KINDS) for (const [maxAge, later, ok] of [['10m', 300, true], ['10m', 700, false], [60, 59, true], [60, 120, false], ['1m', 59, true]] as const) {
     it(`${kind} / maxAge ${maxAge}, checked after ${later}s`, async () => {
       vi.useFakeTimers({ now: T0, toFake: ['Date'] })
       const t = await sign({}, K[kind].s, { expiresIn: '1d' })
@@ -407,8 +407,8 @@ describe('base64url and time values', () => {
       expect(base64UrlDecode(s).equals(b)).toBe(true)
     })
   }
-  // parseTimeValue returns milliseconds; a number passes through as ms
-  const times: [any, number][] = [[1, 1], [60, 60], ['1s', 1e3], ['30s', 3e4], ['1m', 6e4], ['5m', 3e5], ['1h', 3.6e6], ['2h', 7.2e6], ['1d', 8.64e7], ['7d', 6.048e8], ['1w', 6.048e8], ['1H', 3.6e6]]
+  // parseTimeValue returns milliseconds; a number is seconds (2.0)
+  const times: [any, number][] = [[1, 1e3], [60, 6e4], [0.5, 500], ['1s', 1e3], ['30s', 3e4], ['1m', 6e4], ['5m', 3e5], ['1h', 3.6e6], ['2h', 7.2e6], ['1d', 8.64e7], ['7d', 6.048e8], ['1w', 6.048e8], ['1H', 3.6e6]]
   for (const [v, s] of times) it(`parseTimeValue(${JSON.stringify(v)}) = ${s}`, () => expect(parseTimeValue(v)).toBe(s))
   for (const bad of ['', 'abc', '1x', '-5m', 'h']) it(`parseTimeValue rejects ${JSON.stringify(bad)}`, () => expect(() => parseTimeValue(bad)).toThrow())
 })

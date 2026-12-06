@@ -25,7 +25,10 @@ describe('Utils', () => {
 
   describe('Time Parsing', () => {
     it('should parse various time formats', () => {
-      expect(parseTimeValue(1000)).toBe(1000)
+      expect(parseTimeValue(1000)).toBe(1_000_000) // a number is seconds since 2.0
+      expect(parseTimeValue(-5)).toBe(-5000)
+      expect(() => parseTimeValue(NaN)).toThrow()
+      expect(() => parseTimeValue(Infinity)).toThrow()
       expect(parseTimeValue('1s')).toBe(1000)
       expect(parseTimeValue('1m')).toBe(60000)
       expect(parseTimeValue('1h')).toBe(3600000)

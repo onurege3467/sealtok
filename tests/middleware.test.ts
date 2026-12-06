@@ -10,11 +10,10 @@ const key = keys.secret()
 const store = new MemoryStore({ autoCleanupInterval: 0 })
 // Tokens are made at load time: the test cases below are built while the file is collected
 const good = await sign({ userId: 'u1' }, key, { audience: 'api' })
-const expired = await sign({ userId: 'u1' }, key, { expiresIn: 1 }) // 1 ms
+const expired = await sign({ userId: 'u1' }, key, { expiresIn: -60 }) // expired a minute ago
 const other = await sign({ userId: 'u1' }, keys.secret())
 const revoked = await sign({ userId: 'u2' }, key, { jti: 'r1' })
 await new RevocationManager({ store }).revokeToken(await verify(revoked, key, { complete: true }))
-await new Promise((r) => setTimeout(r, 1100)) // let `expired` pass its exp (second resolution)
 afterAll(() => store.disconnect())
 
 // Every adapter must give the same answers for the same request

@@ -176,7 +176,7 @@ const token = await sign(payload, key, options?)
 
 | Option | Type | Default | Effect |
 |---|---|---|---|
-| `expiresIn` | `string \| number` | `'1h'` | Sets `exp`. A string with a unit (`'30s'`, `'15m'`, `'12h'`, `'7d'`, `'2w'`, `'1y'`) or a number of **milliseconds**. |
+| `expiresIn` | `string \| number` | `'1h'` | Sets `exp`. A string with a unit (`'30s'`, `'15m'`, `'12h'`, `'7d'`, `'2w'`, `'1y'`) or a number of **seconds** (`3600` = one hour). |
 | `notBefore` | `string \| number` | none | Sets `nbf` relative to now. The token is rejected until then. |
 | `issuer` | `string` | none | Sets `iss`. |
 | `audience` | `string \| string[]` | none | Sets `aud`. Values must be non-empty and must not contain `\0`. |
@@ -185,7 +185,7 @@ const token = await sign(payload, key, options?)
 | `format` | `'binary' \| 'protobuf'` | `'binary'` | How claims are encoded. `binary` is the default and slightly smaller. Both formats carry payloads of any size up to `maxPayloadSize`. |
 | `maxTokenLength` | `number` (chars) | `262144` | Refuse to create a longer token. The default matches `verify`, so every token `sign` creates can be verified with default options. |
 
-`iat` (issued at) is always set. Time units are case-insensitive. A number is always milliseconds: `expiresIn: 60` means 60 ms, not 60 seconds.
+`iat` (issued at) is always set. Time units are case-insensitive. A number is seconds, as in JWT: `expiresIn: 60` is one minute. (In 1.x a number meant milliseconds.)
 
 ```ts
 await sign({ role: 'admin' }, key, {
@@ -626,7 +626,7 @@ The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these 
 | `jwt.sign(payload, privateKey, { algorithm: 'EdDSA' })` | `sign(payload, privateKey)` with `keys.pair()` |
 | `jwt.verify(token, secret, { algorithms: ['HS256'] })` | `verify(token, key)`; no algorithms list needed |
 | `jwt.decode(token)` | `inspect(token)` (signed tokens only) |
-| `expiresIn: 3600` (seconds) | `expiresIn: '1h'`. **A number means milliseconds in sealtok.** |
+| `expiresIn: 3600` (seconds) | `expiresIn: 3600` or `'1h'`; numbers are seconds, as in JWT |
 | `TokenExpiredError`, `JsonWebTokenError` | `TokenExpiredError`, `SealtokError` |
 
 Your claims move from the top level into `data`. `verify` returns `data` directly, so application code usually does not change.
@@ -653,7 +653,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 
 **Can a frontend read the token?** An encrypted token cannot be read without the secret, so a browser cannot read it. A signed token can be read by anyone, including a browser.
 
-**Why is a number in `expiresIn` milliseconds?** For consistency with `setTimeout` and `Date`. Use strings such as `'15m'` to avoid mistakes.
+**Is a number in `expiresIn` seconds or milliseconds?** Seconds, since 2.0, as in JWT: `expiresIn: 60` is one minute. In 1.x it was milliseconds, so check numeric values when you upgrade. Strings such as `'15m'` mean the same in both.
 
 **Does it work in browsers, Deno or Bun?** It targets Node.js and uses `node:crypto`. Bun and Deno's Node compatibility layer may work but are not tested.
 
