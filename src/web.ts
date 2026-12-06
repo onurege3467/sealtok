@@ -11,6 +11,8 @@ import type { Algorithm, TimeValue, TokenHeader, TokenPayload } from './types/cl
 
 import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
 export type { KeyProvider, KeySetOptions } from './keyset-core.js'
+import { applySchema, type StandardSchemaV1, type InferOutput } from './schema.js'
+export { SchemaError, type StandardSchemaV1, type InferOutput } from './schema.js'
 import { createAdapters, type AuthOptions as CoreAuthOptions } from './auth-core.js'
 
 export type { TimeValue, TokenHeader, TokenPayload } from './types/claims.js'
@@ -49,6 +51,8 @@ export interface VerifyOptions {
   maxAge?: TimeValue
   requireExpiration?: boolean
   complete?: boolean
+  /** Standard Schema (Zod, Valibot, ArkType…) checked against the payload */
+  schema?: StandardSchemaV1
 }
 
 export interface DecodedToken<T = Record<string, unknown>> {
@@ -340,6 +344,8 @@ async function verifyOne<T>(token: string, key: VerifyingKey, o: VerifyOptions):
 const WRONG_KEY = new Set(['INVALID_SIGNATURE', 'ALGORITHM_MISMATCH'])
 
 /** Verify a token and return its payload (or header + claims with `complete: true`). A key list is tried in order. */
+export async function verify<S extends StandardSchemaV1>(token: string, key: VerifyingKeys, options: VerifyOptions & { schema: S; complete?: false }): Promise<InferOutput<S>>
+export async function verify<S extends StandardSchemaV1>(token: string, key: VerifyingKeys, options: VerifyOptions & { schema: S; complete: true }): Promise<DecodedToken<InferOutput<S>>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: VerifyOptions & { complete?: false }): Promise<T>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: VerifyOptions & { complete: true }): Promise<DecodedToken<T>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: VerifyOptions = {}): Promise<T | DecodedToken<T>> {
@@ -349,6 +355,7 @@ export async function verify<T = Record<string, unknown>>(token: string, key: Ve
   for (let i = 0; ; i++) {
     try {
       const d = await verifyOne<T>(token, list[i]!, options)
+      if (options.schema) d.payload.data = (await applySchema(options.schema, d.payload.data)) as T
       return options.complete ? d : (d.payload.data as T)
     } catch (e) {
       if (i + 1 === list.length || !(e instanceof SealtokError && WRONG_KEY.has(e.code))) throw e

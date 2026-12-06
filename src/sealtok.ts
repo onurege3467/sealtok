@@ -16,6 +16,8 @@ import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
 import { settings } from './algorithms/pool.js'
 import type { Algorithm, DecodedToken, TimeValue, TokenFormat, VerifyOptions } from './types/index.js'
 import { SealtokError } from './types/index.js'
+import { applySchema, type StandardSchemaV1, type InferOutput } from './schema.js'
+export { SchemaError, type StandardSchemaV1, type InferOutput } from './schema.js'
 import { createRemoteKeys, isProvider, withProvider, type KeyProvider, type KeySetOptions } from './keyset-core.js'
 export type { KeyProvider, KeySetOptions } from './keyset-core.js'
 
@@ -41,7 +43,11 @@ export interface SignOptions {
   maxTokenLength?: number
 }
 
-export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & { complete?: boolean }
+export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & {
+  complete?: boolean
+  /** Standard Schema (Zod, Valibot, ArkType…) checked against the payload; verify() then returns its output type */
+  schema?: StandardSchemaV1
+}
 
 const HKDF_INFO = Buffer.from('sealtok/v1/secret')
 const ALG: Record<KeyKind, Algorithm> = { secret: 'v2.local', ed25519: 'v1.public', pq: 'v3.public' }
@@ -216,6 +222,8 @@ function verifyOne<T>(token: string, key: VerifyingKey, rest: Omit<SealtokVerify
  * Verify a token and return its payload (or the full decoded token with `complete: true`).
  * Pass a list of keys to rotate: each is tried in order until one matches.
  */
+export async function verify<S extends StandardSchemaV1>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { schema: S; complete?: false }): Promise<InferOutput<S>>
+export async function verify<S extends StandardSchemaV1>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { schema: S; complete: true }): Promise<DecodedToken<InferOutput<S>>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options?: SealtokVerifyOptions & { complete?: false }): Promise<T>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions & { complete: true }): Promise<DecodedToken<T>>
 export async function verify<T = Record<string, unknown>>(token: string, key: VerifyingKeys, options: SealtokVerifyOptions = {}): Promise<T | DecodedToken<T>> {
@@ -238,6 +246,7 @@ export async function verify<T = Record<string, unknown>>(token: string, key: Ve
     checkKey(key as VerifyingKey)
     decoded = await verifyOne<T>(token, key as VerifyingKey, rest)
   }
+  if (rest.schema) decoded.payload.data = (await applySchema(rest.schema, decoded.payload.data)) as T
   return complete ? decoded : (decoded.payload.data as T)
 }
 

@@ -235,6 +235,19 @@ full.header    // { version: 'v2', purpose: 'local', format: 'binary' }
 full.payload   // { iss, sub, aud, exp, nbf, iat, jti, data }
 ```
 
+### Checking the payload shape
+
+Pass any [Standard Schema](https://standardschema.dev) (Zod, Valibot, ArkType and others). The payload is checked after the signature, and `verify` returns the schema's output type, with its defaults and transforms applied:
+
+```ts
+import { z } from 'zod'
+const User = z.object({ id: z.number(), role: z.enum(['admin', 'user']) })
+
+const user = await verify(token, key, { schema: User })   // typed as { id: number; role: 'admin' | 'user' }
+```
+
+A genuine token with the wrong shape throws `SchemaError` (`INVALID_PAYLOAD`) with an `issues` list. sealtok has no dependency on any schema library. The option also works in `sealtok/web` and the middleware (where it answers 401).
+
 `key` can also be a list of keys for rotation (see [Key rotation](#key-rotation)).
 
 Encrypted tokens sealed with the legacy `v1.local` label are also accepted by a secret key; the encryption is identical.
@@ -262,6 +275,7 @@ Every error extends `SealtokError`, which has a stable `code`.
 | `AlgorithmMismatchError` | `ALGORITHM_MISMATCH` | The token's algorithm does not belong to the key type | |
 | `TokenExpiredError` | `TOKEN_EXPIRED` | `exp` + `clockTolerance` has passed, or `maxAge` has been exceeded | `expiredAt: Date` |
 | `TokenNotBeforeError` | `TOKEN_NOT_BEFORE` | `nbf` − `clockTolerance` is still in the future | `notBefore: Date` |
+| `SchemaError` | `INVALID_PAYLOAD` | The payload does not match the `schema` option | `issues`: `{ message, path? }[]` |
 | `TokenReusedError` | `TOKEN_REUSED` | A spent refresh token was used again; the session is now revoked | `sessionId` |
 | `TokenRevokedError` | `TOKEN_REVOKED` | The revocation store reports the token as revoked | `jti`, `revokedAt`, `reason` |
 
