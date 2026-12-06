@@ -5,8 +5,7 @@
 
 import type { TokenHeader, TokenPayload } from '../types/index.js'
 
-// Simple protobuf-like encoding (simplified implementation)
-// In production, use actual protobufjs library
+// Built-in protobuf-style codec: no protobufjs dependency
 
 const WIRE_TYPE_VARINT = 0
 const WIRE_TYPE_LENGTH_DELIMITED = 2
