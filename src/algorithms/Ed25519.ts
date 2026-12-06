@@ -3,7 +3,8 @@
  * Keys are raw 32-byte buffers.
  */
 
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { signAsync, verifyAsync } from './pool.js'
 
 const KEY_SIZE = 32
 const SIG_SIZE = 64
@@ -55,13 +56,13 @@ export class Ed25519 {
   }
 
   static async sign(data: Buffer, privateKey: Buffer | KeyObject): Promise<Buffer> {
-    return sign(null, data, privKey(privateKey))
+    return signAsync(data, privKey(privateKey))
   }
 
   static async verify(data: Buffer, signature: Buffer, publicKey: Buffer | KeyObject): Promise<boolean> {
     if (signature.length !== SIG_SIZE) return false
     try {
-      return verify(null, data, pubKey(publicKey), signature)
+      return await verifyAsync(data, pubKey(publicKey), signature)
     } catch {
       return false
     }

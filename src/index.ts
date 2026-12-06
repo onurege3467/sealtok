@@ -13,6 +13,7 @@ export {
   verify,
   inspect,
   keys,
+  configure,
   type KeyKind,
   type SecretKey,
   type PrivateKey,
@@ -52,4 +53,4 @@ export {
 // Low-level primitives (advanced use)
 export { AES256GCM, Ed25519, MLDSA65 } from './algorithms/index.js'
 
-export const VERSION = '1.1.0'
+export const VERSION = '1.2.0'

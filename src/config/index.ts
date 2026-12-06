@@ -13,7 +13,7 @@ export interface ValidatedConfig<TPayload = Record<string, unknown>> extends Tok
 
 export const DEFAULT_PERFORMANCE = {
   useBufferPool: true, // deprecated, no effect
-  maxPayloadSize: 10 * 1024 * 1024, // 10MB
+  maxPayloadSize: 192 * 1024, // base64 of 192 KB ≈ the 256 KB default maxTokenLength
   cacheValidations: false, // deprecated, no effect
 } as const
 
@@ -92,6 +92,10 @@ export class Config {
     
     // Set audience
     if (config.audience) {
+      const auds = Array.isArray(config.audience) ? config.audience : [config.audience]
+      if (auds.some((a) => typeof a !== 'string' || a.length === 0 || a.includes('\0'))) {
+        throw new Error('Audience values must be non-empty strings without NUL (\\0) characters')
+      }
       payload.aud = config.audience
     }
     

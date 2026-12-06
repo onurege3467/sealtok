@@ -13,6 +13,7 @@ import { createPrivateKey, createPublicKey, createSecretKey, hkdfSync, randomByt
 import { Token } from './core/Token.js'
 import { Ed25519, MLDSA65 } from './algorithms/index.js'
 import { base64UrlDecode, base64UrlEncode } from './utils/index.js'
+import { settings } from './algorithms/pool.js'
 import type { Algorithm, DecodedToken, TimeValue, TokenFormat, VerifyOptions } from './types/index.js'
 
 export type KeyKind = 'secret' | 'ed25519' | 'pq'
@@ -32,6 +33,8 @@ export interface SignOptions {
   subject?: string
   jti?: string | (() => string)
   format?: TokenFormat
+  /** Refuse to create a longer token (default 262144, the same default verify() accepts) */
+  maxTokenLength?: number
 }
 
 export type SealtokVerifyOptions = Omit<VerifyOptions, 'secret' | 'publicKey' | 'algorithms'> & { complete?: boolean }
@@ -143,6 +146,15 @@ export const keys = {
 }
 
 /** Create a token. Default expiry: 1 hour. */
+/**
+ * Global settings. `threads` (default true): run Ed25519 / ML-DSA-65 sign and verify on
+ * libuv's thread pool, so concurrent calls use several cores and never block the event loop.
+ * Pool size is UV_THREADPOOL_SIZE (default 4). Set false for lowest single-call latency.
+ */
+export function configure(options: { threads?: boolean }): void {
+  if (options.threads !== undefined) settings.threads = !!options.threads
+}
+
 export async function sign<T extends Record<string, unknown>>(payload: T, key: SigningKey, options: SignOptions = {}): Promise<string> {
   if (!key || (key.type !== 'secret' && key.type !== 'private')) throw new TypeError('sign() needs a secret or private key')
   const { token } = await Token.create<T>({
@@ -156,6 +168,7 @@ export async function sign<T extends Record<string, unknown>>(payload: T, key: S
     audience: options.audience,
     subject: options.subject,
     tokenId: options.jti,
+    maxTokenLength: options.maxTokenLength,
     ...(key.type === 'secret' ? { secret: prepared(key) } : { privateKey: prepared(key) }),
   })
   return token

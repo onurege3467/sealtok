@@ -41,6 +41,8 @@ export interface TokenConfig<TPayload = Record<string, unknown>> {
   secret?: string | Buffer | KeyObject
   /** v1.public: raw 32-byte Ed25519 key; v3.public: 32-byte ML-DSA-65 seed (Buffer or base64 string) */
   privateKey?: string | Buffer | KeyObject
+  /** Refuse to create a token longer than this many characters (default: 262144, same as verify) */
+  maxTokenLength?: number
   performance?: {
     /** @deprecated No effect; kept so existing configs still type-check. Node already pools small Buffers. */
     useBufferPool?: boolean

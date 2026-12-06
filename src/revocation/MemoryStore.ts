@@ -25,7 +25,7 @@ interface CompositeKeyEntry {
 export class MemoryStore extends RevocationStore {
   private revokedTokens: Map<string, RevokedEntry> = new Map()
   private userTokens: Map<string, Set<string>> = new Map() // userId -> Set<jti>
-  private revokedSessions: Set<string> = new Set()
+  private revokedSessions: Map<string, number> = new Map() // sessionId -> revokedAt
   private revokedUsers: Map<string, number> = new Map() // userId -> revokedAt, kept apart from jti values
   private compositeKeys: Map<string, CompositeKeyEntry> = new Map()
 
@@ -61,7 +61,7 @@ export class MemoryStore extends RevocationStore {
 
     // Store session if sessionId exists
     if (identifier.sessionId) {
-      this.revokedSessions.add(identifier.sessionId)
+      this.revokedSessions.set(identifier.sessionId, Math.floor(Date.now() / 1000))
     }
 
     if (this.config.debug) {
@@ -142,7 +142,7 @@ export class MemoryStore extends RevocationStore {
    * Revoke a session
    */
   async revokeSession(sessionId: string, reason?: string): Promise<void> {
-    this.revokedSessions.add(sessionId)
+    this.revokedSessions.set(sessionId, Math.floor(Date.now() / 1000))
 
     // Also revoke any tokens associated with this session
     for (const [, entry] of this.revokedTokens) {
@@ -161,14 +161,15 @@ export class MemoryStore extends RevocationStore {
    * Check if a session is revoked
    */
   async isSessionRevoked(sessionId: string): Promise<boolean> {
-    return this.revokedSessions.has(sessionId)
+    return (this.revokedSessions.get(sessionId) ?? -Infinity) >= this.ttlCutoff()
   }
 
   /**
    * Check if a user's all tokens should be rejected
    */
   async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
-    return RevocationStore.covers(this.revokedUsers.get(userId), iat)
+    const at = this.revokedUsers.get(userId)
+    return at !== undefined && at >= this.ttlCutoff() && RevocationStore.covers(at, iat)
   }
 
   async unrevokeUser(userId: string): Promise<void> {
@@ -241,6 +242,14 @@ export class MemoryStore extends RevocationStore {
       if (entry.exp < now) {
         this.compositeKeys.delete(key)
         cleaned++
+      }
+    }
+
+    // User and session revocations expire after sessionRevocationTtl
+    const ttl = this.ttlCutoff()
+    for (const map of [this.revokedUsers, this.revokedSessions]) {
+      for (const [id, at] of map) {
+        if (at < ttl) { map.delete(id); cleaned++ }
       }
     }
 

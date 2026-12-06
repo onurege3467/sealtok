@@ -3,7 +3,8 @@
  * Native node:crypto (Node >= 24.7). Keys: 32-byte seed (private), 1952-byte raw public key.
  */
 
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { signAsync, verifyAsync } from './pool.js'
 
 const SEED_SIZE = 32
 const PUBLIC_KEY_SIZE = 1952
@@ -67,13 +68,13 @@ export class MLDSA65 {
   }
 
   static async sign(data: Buffer, privateKey: Buffer | KeyObject): Promise<Buffer> {
-    return sign(null, data, privKey(privateKey))
+    return signAsync(data, privKey(privateKey))
   }
 
   static async verify(data: Buffer, signature: Buffer, publicKey: Buffer | KeyObject): Promise<boolean> {
     if (signature.length !== SIG_SIZE) return false
     try {
-      return verify(null, data, pubKey(publicKey), signature)
+      return await verifyAsync(data, pubKey(publicKey), signature)
     } catch {
       return false
     }

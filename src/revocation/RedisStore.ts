@@ -316,7 +316,8 @@ export class RedisStore extends RevocationStore {
 
     if (this.client) {
       try {
-        await this.client.quit()
+        // A client passed in by the application is shared: leave it open
+        if (!this.config.client) await this.client.quit()
 
         if (this.config.debug) {
           console.log('[sealtok] RedisStore disconnected')

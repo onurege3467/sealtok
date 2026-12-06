@@ -282,7 +282,7 @@ export class SQLiteStore extends RevocationStore {
       VALUES (?, ?, ?, ?)
     `)
 
-    insertStmt.run(sessionId, result?.jti || null, now, reason || null)
+    insertStmt.run(sessionId, result?.jti || null, Math.floor(Date.now() / 1000), reason || null)
 
     if (this.config.debug) {
       console.log(`[sealtok] Revoked session in SQLite: ${sessionId}`)
@@ -294,17 +294,17 @@ export class SQLiteStore extends RevocationStore {
 
     const stmt = this.db!.prepare(`
       SELECT 1 FROM revoked_sessions 
-      WHERE session_id = ?
+      WHERE session_id = ? AND revoked_at >= ?
     `)
 
-    const result = stmt.get(sessionId)
+    const result = stmt.get(sessionId, this.ttlCutoff())
     return result !== undefined
   }
 
   async isUserRevoked(userId: string, iat?: number): Promise<boolean> {
     await this.ensureInitialized()
     const row = this.db!.prepare('SELECT revoked_at FROM revoked_users WHERE user_id = ?').get(userId)
-    return RevocationStore.covers(row?.revoked_at, iat)
+    return row !== undefined && row.revoked_at >= this.ttlCutoff() && RevocationStore.covers(row.revoked_at, iat)
   }
 
   async unrevokeUser(userId: string): Promise<void> {
@@ -328,9 +328,14 @@ export class SQLiteStore extends RevocationStore {
         SELECT jti FROM revoked_tokens WHERE exp >= ?
       ) AND jti IS NOT NULL
     `)
-    sessionsStmt.run(now)
+    const sessionsResult = sessionsStmt.run(now)
 
-    const totalCleaned = tokensResult.changes
+    // User and session revocations expire after sessionRevocationTtl
+    const ttl = this.ttlCutoff()
+    const oldUsers = this.db!.prepare('DELETE FROM revoked_users WHERE revoked_at < ?').run(ttl)
+    const oldSessions = this.db!.prepare('DELETE FROM revoked_sessions WHERE revoked_at < ?').run(ttl)
+
+    const totalCleaned = tokensResult.changes + sessionsResult.changes + oldUsers.changes + oldSessions.changes
 
     if (this.config.debug && totalCleaned > 0) {
       console.log(`[sealtok] SQLiteStore cleaned ${totalCleaned} expired entries`)
