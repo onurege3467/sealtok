@@ -130,7 +130,8 @@ export class RedisStore extends RevocationStore {
 
     if (identifier.sessionId) {
       const sessionKey = this.getKey('session', identifier.sessionId)
-      pipeline.setex(sessionKey, ttl, identifier.jti)
+      // A session marker lives at least sessionRevocationTtl: a short-lived token must not shorten a logout
+      pipeline.setex(sessionKey, Math.max(ttl, this.config.sessionRevocationTtl ?? 2592000), identifier.jti)
     }
 
     await pipeline.exec()

@@ -139,3 +139,34 @@ describe('third review', () => {
     await expect(s.refresh(p.refresh)).rejects.toMatchObject({ code: 'TOKEN_REVOKED' })
   })
 })
+
+describe('fourth review', () => {
+  it('custom store with the default consume: a refreshed pair stays valid', async () => {
+    class Custom extends MemoryStore {
+      override consume(jti: string, exp: number, sid?: string) { return (Object.getPrototypeOf(MemoryStore.prototype) as any).consume.call(this, jti, exp, sid) }
+    }
+    const s = createSessions({ key: k, store: new Custom({ autoCleanupInterval: 0 }) })
+    const p2 = await s.refresh((await s.issue({ u: 1 })).refresh)
+    expect(await s.verify(p2.access)).toMatchObject({ u: 1 })
+    expect(await s.refresh(p2.refresh)).toHaveProperty('access')
+  })
+
+  it('Redis: revoking one token never shortens a session marker', async () => {
+    const { RedisStore } = await import('../src/index.js')
+    const { fakeRedis } = await import('./fake-redis.js')
+    const client = fakeRedis(); const ttls: number[] = []
+    const setex = client.setex; client.setex = (key: string, t: number, v: string) => (key.includes('session') && ttls.push(t), setex(key, t, v))
+    const redis = new RedisStore({ client, autoCleanupInterval: 0 })
+    await redis.revoke({ jti: 'j', sessionId: 'S', exp: Math.floor(Date.now() / 1000) + 10, revokedAt: Math.floor(Date.now() / 1000) })
+    expect(Math.min(...ttls)).toBeGreaterThanOrEqual(30 * 86400)
+  })
+
+  it('a refresh token only works on the Sessions instance (audience) that issued it', async () => {
+    const store = new MemoryStore({ autoCleanupInterval: 0 })
+    const a = createSessions({ key: k, store, audience: 'app-a' })
+    const b = createSessions({ key: k, store, audience: 'app-b' })
+    const p = await a.issue({ u: 1 })
+    await expect(b.refresh(p.refresh)).rejects.toMatchObject({ code: 'INVALID_CLAIM' })
+    expect(await a.refresh(p.refresh)).toHaveProperty('access')
+  })
+})

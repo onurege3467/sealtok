@@ -376,6 +376,7 @@ Differences from the Node entry:
 - Key functions are async (`await keys.secret(str)`, `await keys.import(str)`), because WebCrypto is.
 - Secret keys and Ed25519 only. ML-DSA-65 needs the Node entry.
 - Binary format only (the default). Revocation stores and sessions stay on Node.
+- **No revocation check.** `sealtok/web` verifies signature and claims only, so a token revoked on Node (logout, reuse, `revokeAllForUser`) still passes at the edge until it expires. Keep access tokens short (`accessTtl` is 15 minutes by default), or check revocation with a Node service behind the edge.
 
 The same middleware works on the edge, with the same options as [`sealtok/middleware`](#frameworks):
 
@@ -724,7 +725,7 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 | A custom `RevocationStore` subclass | Gets a default `consume()` that is one-at-a-time inside one process. If several processes share your store, override `consume()` with an atomic check-and-mark (like SQLite's `INSERT OR IGNORE` or Redis `SET NX`), or two servers can both accept the same refresh token. |
 | A refresh token from `createSessions` passed to plain `verify` | Refused with `ClaimError` unless `audience` includes `'sealtok:refresh'` |
 
-If 1.x services verify tokens signed with the same key, give them an `audience` before you start issuing 2.0 sessions: a 1.x `verify` without one does not know to refuse refresh tokens.
+If 1.x services verify tokens signed with the same key, give them an `audience` before you start issuing 2.0 sessions: a 1.x `verify` without one does not know to refuse refresh tokens. Also stop any 1.x process from running `cleanup()` on a SQLite database that 2.0 sessions use: 1.x cleanup can delete a session's logout marker early.
 
 New in 2.0: [key lists for rotation](#key-rotation), [public keys shared over HTTP](#sharing-public-keys-between-services), [sessions with refresh tokens](#sessions-and-refresh-tokens), [payload schemas](#checking-the-payload-shape) (Zod, Valibot, ArkType), [`sealtok/web`](#edge-and-browsers) with edge middleware, and [framework middleware](#frameworks).
 

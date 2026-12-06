@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { sign, verify, keys, type SigningKey, type VerifyingKeys, type SignOptions } from './sealtok.js'
-import { TokenRevokedError, TokenReusedError, type TimeValue } from './types/index.js'
+import { TokenRevokedError, TokenReusedError, ClaimError, type TimeValue } from './types/index.js'
 import type { RevocationStore } from './revocation/types.js'
 import { REFRESH_AUDIENCE } from './types/claims.js'
 import { RevocationManager } from './revocation/RevocationManager.js'
@@ -64,7 +64,8 @@ export function createSessions(options: SessionOptions): Sessions {
   async function pair(data: Record<string, unknown>, sid: string, subject?: string): Promise<TokenPair> {
     const [access, refresh] = await Promise.all([
       sign({ ...data, sid }, key, { ...base, subject, audience, expiresIn: accessTtl, jti: randomUUID() }),
-      sign({ sid, d: data }, key, { ...base, subject, audience: REFRESH_AUD, expiresIn: refreshTtl, jti: randomUUID() }),
+      // `a`: the access audience this refresh token may mint, so another Sessions instance sharing the key cannot use it
+      sign({ sid, d: data, a: audience ?? null }, key, { ...base, subject, audience: REFRESH_AUD, expiresIn: refreshTtl, jti: randomUUID() }),
     ])
     return { access, refresh, sessionId: sid }
   }
@@ -78,8 +79,9 @@ export function createSessions(options: SessionOptions): Sessions {
     },
 
     async refresh(token) {
-      const t = await verify<{ sid: string; d: Record<string, unknown> }>(token, vk, { audience: REFRESH_AUD, issuer, complete: true })
-      const { sid, d } = t.payload.data!
+      const t = await verify<{ sid: string; d: Record<string, unknown>; a?: string | null }>(token, vk, { audience: REFRESH_AUD, issuer, complete: true })
+      const { sid, d, a } = t.payload.data!
+      if ((a ?? null) !== (audience ?? null)) throw new ClaimError('aud', 'Refresh token was issued for another audience')
       const { jti, exp, sub } = t.payload
       // The same user / composite / session checks an access token of this session would get (revokeAllForUser ends refreshes too).
       // The refresh jti is left out: a spent one is reuse, handled below.

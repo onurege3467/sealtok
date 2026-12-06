@@ -172,7 +172,9 @@ export abstract class RevocationStore {
     }
     const p = (async () => {
       if (await this.isRevoked(jti)) return false
-      await this.revoke({ jti, exp, sessionId, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
+      // Only the jti: passing sessionId would make most stores revoke the whole session (sessionId is unused here)
+      void sessionId
+      await this.revoke({ jti, exp, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
       return true
     })()
     pending.set(jti, p)
