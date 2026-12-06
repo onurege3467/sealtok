@@ -53,4 +53,4 @@ export {
 // Low-level primitives (advanced use)
 export { AES256GCM, Ed25519, MLDSA65 } from './algorithms/index.js'
 
-export const VERSION = '1.2.1'
+export const VERSION = '1.3.0'

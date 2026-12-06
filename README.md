@@ -66,7 +66,7 @@ For most apps, that is all you need.
 - **Encrypted by default.** Payloads are sealed with AES-256-GCM, not just base64-encoded. Without the key, nobody can read them.
 - **No algorithm confusion.** The key you pass decides the algorithm. There is no `alg` field for an attacker to swap, and no `none`.
 - **Post-quantum when you need it.** One argument switches signing to ML-DSA-65 (NIST FIPS 204, listed in NSA CNSA 2.0). Few token libraries for Node.js offer post-quantum signatures at all.
-- **Fast.** About 5× faster than `jsonwebtoken` and `jose` for secret-key tokens on one core, while also encrypting the payload ([comparison](#compared-with-jwt-libraries)). Signatures can use every core.
+- **Fast.** About 5–7× faster than `jsonwebtoken` and `jose` for secret-key tokens on one core, while also encrypting the payload ([comparison](#compared-with-jwt-libraries)). Signatures can use every core.
 - **Small.** No runtime dependencies. The Redis and SQLite drivers are optional peer dependencies, needed only if you use those stores.
 - **Revocation built in.** Memory, Redis and SQLite stores can revoke by token, user, session or a composite key.
 
@@ -94,7 +94,7 @@ If you must interoperate with other systems that only accept JWT, keep using JWT
 | Payload hidden      | ✅ encrypted | ❌ readable by anyone | ❌ readable by anyone |
 | Quantum-safe        | ✅ | ❌ | ✅ |
 | Token size (sample payload) | ~245 chars | ~295 chars | ~4.6 KB |
-| Verify ops/s (Node 26; one core → 64 in flight) | ~260k | ~27k → ~100k | ~14k → ~48k |
+| Verify ops/s (Node 26; one core → 64 in flight) | ~360k | ~28k → ~90k | ~14k → ~45k |
 | Node.js             | ≥ 20 | ≥ 20 | ≥ 24.7 |
 
 How to pick:
@@ -405,31 +405,31 @@ The project went through a full security audit in December 2026. Every finding i
 
 | Operation | ops/s |
 |---|---:|
-| `sign` secret (AES-256-GCM) | 227,104 |
-| `verify` secret (AES-256-GCM) | 261,649 |
-| `sign` Ed25519 | 60,350 |
-| `verify` Ed25519 | 27,344 |
-| `verify` Ed25519, protobuf format | 27,801 |
-| `inspect` | 663,461 |
-| `sign` ML-DSA-65 | 2,563 |
-| `verify` ML-DSA-65 | 13,634 |
+| `sign` secret (AES-256-GCM) | 308,172 |
+| `verify` secret (AES-256-GCM) | 364,394 |
+| `sign` Ed25519 | 61,530 |
+| `verify` Ed25519 | 27,636 |
+| `verify` Ed25519, protobuf format | 27,943 |
+| `inspect` | 1,091,860 |
+| `sign` ML-DSA-65 | 2,583 |
+| `verify` ML-DSA-65 | 13,832 |
 
-Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s). Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost on one core.
+Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s); 1.3 added another third with an allocation-free binary codec and a pooled IV source. Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost on one core.
 
 ### Compared with JWT libraries
 
-Same machine (Node 26.4), same 5-field payload, one call at a time on one core, sealtok 1.2.1, `jose` 6.3.0, `jsonwebtoken` 9.0.3:
+Same machine (Node 26.4), same 5-field payload, one call at a time on one core, sealtok 1.3.0, `jose` 6.3.0, `jsonwebtoken` 9.0.3:
 
 | Token | Library | sign ops/s | verify ops/s | Length |
 |---|---|---:|---:|---:|
-| Secret key, **encrypted** | **sealtok** | **251k** | **257k** | **245** |
-| | `jose` (JWE `dir` + `A256GCM`) | 37k | 46k | 299 |
-| Secret key, signed only (payload readable) | `jsonwebtoken` (HS256) | 53k | 56k | 299 |
-| | `jose` (HS256) | 49k | 55k | 299 |
-| Ed25519, signed | **sealtok** | **63k** | **28k** | **294** |
-| | `jose` (EdDSA) | 35k | 20k | 326 |
+| Secret key, **encrypted** | **sealtok** | **375k** | **392k** | **245** |
+| | `jose` (JWE `dir` + `A256GCM`) | 53k | 65k | 299 |
+| Secret key, signed only (payload readable) | `jsonwebtoken` (HS256) | 70k | 55k | 299 |
+| | `jose` (HS256) | 50k | 57k | 299 |
+| Ed25519, signed | **sealtok** | **62k** | **27k** | **294** |
+| | `jose` (EdDSA) | 36k | 19k | 326 |
 
-An encrypted sealtok token is about 5× faster to make and check than a signed-only HS256 JWT, which does not hide its payload. With several calls in flight, sealtok's Ed25519 numbers rise further ([next section](#using-several-cores)). The comparison script is in [`benchmarks/compare.mjs`](benchmarks/compare.mjs).
+An encrypted sealtok token is about 5× faster to make and 7× faster to check than a signed-only HS256 JWT, which does not hide its payload. With several calls in flight, sealtok's Ed25519 numbers rise further ([next section](#using-several-cores)). The comparison script is in [`benchmarks/compare.mjs`](benchmarks/compare.mjs).
 
 ### Using several cores
 
@@ -437,10 +437,10 @@ Ed25519 and ML-DSA-65 `sign` and `verify` run on Node's thread pool, so concurre
 
 | Operation | one thread (`threads: false`) | thread pool, 4 threads | `UV_THREADPOOL_SIZE=10` |
 |---|---:|---:|---:|
-| `sign` Ed25519 | 60k | 211k | 221k |
-| `verify` Ed25519 | 27k | 100k | 122k |
-| `sign` ML-DSA-65 | 2.6k | 9.3k | 13.7k |
-| `verify` ML-DSA-65 | 14k | 48k | 67k |
+| `sign` Ed25519 | 62k | 205k | 221k |
+| `verify` Ed25519 | 28k | 91k | 122k |
+| `sign` ML-DSA-65 | 2.6k | 8.7k | 13.7k |
+| `verify` ML-DSA-65 | 14k | 45k | 67k |
 
 Handing work to a thread costs a few microseconds, so a lone Ed25519 call is about 30% slower. If you sign one token at a time and want the lowest latency, call `configure({ threads: false })` once at startup. The pool has 4 threads by default; set `UV_THREADPOOL_SIZE` (before Node starts) to your core count to use them all. AES-256-GCM always runs on the calling thread: at about 4 µs per token, moving it would cost more than it saves. To spread AES over every core, run one process per core (`node:cluster`, PM2).
 
@@ -547,7 +547,7 @@ IdentifierConfig, CompositeKeyConfig, RevocationStore
 
 // Low-level primitives
 AES256GCM, Ed25519, MLDSA65
-VERSION   // '1.2.1'
+VERSION   // '1.3.0'
 ```
 
 The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these in full.
@@ -595,6 +595,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 | December 2026 | A security review of `webtoken` found serious flaws, so the package was withdrawn from npm. The engine was rebuilt with real signing keys, post-quantum ML-DSA-65 signatures and a three-function API, passed a full security audit, and was published as `sealtok`. |
 | December 2026, 1.1 | A second review hardened it further: key bytes that cannot be changed from outside, `keys.fromPassword` (scrypt), unlimited field sizes in the binary format, a stricter protobuf decoder, and user revocation that ends existing sessions without locking the account. Encrypted tokens became about three times faster. |
 | December 2026, 1.2 | Matching size limits for signing and verifying, user and session revocations that expire in every store, a Redis client shared with the app that is no longer closed, and audience values that always decode exactly. Ed25519 and ML-DSA-65 now use several cores, three to five times faster under load. |
+| December 2026, 1.3 | Faster again with the token format unchanged: encrypted tokens about a third quicker to make and to check, `inspect` about 60% quicker, and checks against a SQLite revocation store 2.7× faster. Releases now ship from CI with npm provenance. |
 
 ## FAQ
 
