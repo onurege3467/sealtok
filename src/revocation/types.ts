@@ -159,6 +159,16 @@ export abstract class RevocationStore {
   abstract isCompositeKeyRevoked(key: string): Promise<boolean>
 
   /**
+   * Mark a jti as used, once. Returns true the first time, false if it was already used or revoked.
+   * Used for refresh-token rotation; stores override this with an atomic version.
+   */
+  async consume(jti: string, exp: number, sessionId?: string): Promise<boolean> {
+    if (await this.isRevoked(jti)) return false
+    await this.revoke({ jti, exp, sessionId, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
+    return true
+  }
+
+  /**
    * Manual cleanup of expired entries
    */
   abstract cleanup(): Promise<number> // Returns count of cleaned entries

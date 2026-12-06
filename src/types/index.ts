@@ -154,6 +154,14 @@ export class AlgorithmMismatchError extends SealtokError {
   }
 }
 
+export class TokenReusedError extends SealtokError {
+  /** A refresh token was used twice: the session is revoked, so both the thief and the user are logged out. */
+  constructor(public sessionId: string) {
+    super('Refresh token already used; session revoked', 'TOKEN_REUSED')
+    this.name = 'TokenReusedError'
+  }
+}
+
 export class TokenRevokedError extends SealtokError {
   constructor(
     public jti: string,

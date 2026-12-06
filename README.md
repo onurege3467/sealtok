@@ -52,6 +52,7 @@ For most apps, that is all you need.
 - [Errors](#errors)
 - [Frameworks](#frameworks)
 - [Revocation](#revocation)
+- [Sessions and refresh tokens](#sessions-and-refresh-tokens)
 - [Token format](#token-format)
 - [Security model](#security-model)
 - [Performance](#performance)
@@ -252,11 +253,12 @@ Every error extends `SealtokError`, which has a stable `code`.
 
 | Class | `code` | When | Extra fields |
 |---|---|---|---|
-| `InvalidTokenError` | `INVALID_TOKEN` | Malformed token, wrong secret, tampered ciphertext, header mismatch, wrong `iss`/`aud`, missing `exp` | |
-| `InvalidSignatureError` | `INVALID_SIGNATURE` | The signature does not match the public key | |
+| `InvalidTokenError` | `INVALID_TOKEN` | Malformed token, header mismatch, wrong `iss`/`aud`, missing `exp` | |
+| `InvalidSignatureError` | `INVALID_SIGNATURE` | Wrong key: the signature does not match the public key, or the secret cannot open the token (wrong secret or tampered ciphertext) | |
 | `AlgorithmMismatchError` | `ALGORITHM_MISMATCH` | The token's algorithm does not belong to the key type | |
 | `TokenExpiredError` | `TOKEN_EXPIRED` | `exp` + `clockTolerance` has passed, or `maxAge` has been exceeded | `expiredAt: Date` |
 | `TokenNotBeforeError` | `TOKEN_NOT_BEFORE` | `nbf` − `clockTolerance` is still in the future | `notBefore: Date` |
+| `TokenReusedError` | `TOKEN_REUSED` | A spent refresh token was used again; the session is now revoked | `sessionId` |
 | `TokenRevokedError` | `TOKEN_REVOKED` | The revocation store reports the token as revoked | `jti`, `revokedAt`, `reason` |
 
 `keys.*`, `sign` and `verify` throw a plain `TypeError` when they are called with a key of the wrong type or with invalid input such as a short secret.
@@ -407,6 +409,34 @@ new MemoryStore({
 A composite key lets you revoke a combination, for example one user inside one tenant. Field values are joined with `separator` (default `':'`), so make sure the values cannot contain it.
 
 See [`examples/revocation.mts`](examples/revocation.mts) for a runnable version.
+
+## Sessions and refresh tokens
+
+`createSessions` gives you short-lived access tokens and long-lived refresh tokens, with rotation and reuse detection built in.
+
+```ts
+import { createSessions, SQLiteStore, keys } from 'sealtok'
+
+const sessions = createSessions({
+  key: keys.secret(process.env.SEALTOK_SECRET!),
+  store: new SQLiteStore({ database: './sessions.db' }),
+  accessTtl: '15m',   // default
+  refreshTtl: '30d',  // default
+})
+
+const { access, refresh, sessionId } = await sessions.issue({ userId: 42 }, { subject: 'user-42' })
+const user = await sessions.verify(access)          // { userId: 42, sid: sessionId }
+const next = await sessions.refresh(refresh)        // a new pair; the old refresh token is now spent
+await sessions.revoke(sessionId)                    // log this session out everywhere
+```
+
+- **Each refresh token works once.** `refresh()` marks it used in the store with one atomic step (`INSERT OR IGNORE` in SQLite, `SET NX` in Redis), so two requests racing with the same token cannot both win.
+- **Reuse means theft.** If a spent refresh token comes back, `refresh()` throws `TokenReusedError` (`TOKEN_REUSED`) and revokes the whole session: the attacker and the real user are both logged out, and the user signs in again.
+- **Tokens cannot be swapped.** Refresh tokens carry their own audience, so one is never accepted as an access token, and the other way round.
+- Access tokens carry `sid`, so the normal revocation check (`verify(token, key, { revocationStore })`, or the middleware) also sees a revoked session.
+- `verifyKey` takes a key list for [rotation](#key-rotation). With an Ed25519 or ML-DSA key, the public key is used to verify by default.
+
+Use SQLite or Redis when more than one process handles refreshes; `MemoryStore` only sees its own process.
 
 ## Token format
 

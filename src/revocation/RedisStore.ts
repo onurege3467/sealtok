@@ -11,6 +11,7 @@ interface RedisClient {
   connect(): Promise<void>
   setex(key: string, seconds: number, value: string): Promise<string>
   get(key: string): Promise<string | null>
+  set(key: string, value: string, ...args: (string | number)[]): Promise<string | null>
   del(...keys: string[]): Promise<number>
   sadd(key: string, ...members: string[]): Promise<number>
   smembers(key: string): Promise<string[]>
@@ -137,6 +138,13 @@ export class RedisStore extends RevocationStore {
     if (this.config.debug) {
       console.log(`[sealtok] Revoked token in Redis: ${identifier.jti} (TTL: ${ttl}s)`)
     }
+  }
+
+  async consume(jti: string, exp: number, sessionId?: string): Promise<boolean> {
+    await this.ensureConnected()
+    // SET NX is atomic across every server using this Redis
+    const data = JSON.stringify({ sessionId, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
+    return (await this.client!.set(this.getKey('jti', jti), data, 'EX', this.calculateTTL(exp), 'NX')) === 'OK'
   }
 
   async isRevoked(jti: string): Promise<boolean> {

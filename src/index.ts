@@ -34,6 +34,7 @@ export {
   InvalidSignatureError,
   AlgorithmMismatchError,
   TokenRevokedError,
+  TokenReusedError,
   type DecodedToken,
   type TokenPayload,
   type TokenHeader,
@@ -50,6 +51,9 @@ export {
   createRevocationManager,
   type RevocationStore,
 } from './revocation/index.js'
+
+// Access + refresh sessions
+export { createSessions, type Sessions, type SessionOptions, type TokenPair } from './sessions.js'
 
 // Low-level primitives (advanced use)
 export { AES256GCM, Ed25519, MLDSA65 } from './algorithms/index.js'

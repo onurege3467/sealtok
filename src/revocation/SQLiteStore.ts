@@ -204,6 +204,16 @@ export class SQLiteStore extends RevocationStore {
     }
   }
 
+  async consume(jti: string, exp: number, sessionId?: string): Promise<boolean> {
+    await this.ensureInitialized()
+    // A single INSERT OR IGNORE is atomic, also across processes sharing the file
+    const r = this.q(`
+      INSERT OR IGNORE INTO revoked_tokens (jti, user_id, session_id, exp, revoked_at, reason, identifiers_json)
+      VALUES (?, NULL, ?, ?, ?, 'used', NULL)
+    `).run(jti, sessionId || null, exp, Math.floor(Date.now() / 1000))
+    return r.changes === 1
+  }
+
   async isRevoked(jti: string): Promise<boolean> {
     await this.ensureInitialized()
 

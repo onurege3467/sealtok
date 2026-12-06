@@ -72,6 +72,13 @@ export class MemoryStore extends RevocationStore {
   /**
    * Check if a token is revoked by jti
    */
+  async consume(jti: string, exp: number, sessionId?: string): Promise<boolean> {
+    const e = this.revokedTokens.get(jti)
+    if (e && e.exp >= this.cutoff()) return false // check and set in one tick: atomic in a single process
+    this.revokedTokens.set(jti, { jti, exp, sessionId, revokedAt: Math.floor(Date.now() / 1000), reason: 'used' })
+    return true
+  }
+
   async isRevoked(jti: string): Promise<boolean> {
     const entry = this.revokedTokens.get(jti)
     
