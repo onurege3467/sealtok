@@ -8,8 +8,18 @@
 </p>
 
 <p align="center">
-  <a href="https://onurege3467.github.io/webToken/">Website & live demo</a> ·
-  <a href="https://github.com/onurege3467/webToken/wiki">Wiki</a> ·
+  <a href="https://www.npmjs.com/package/sealtok"><img src="https://img.shields.io/npm/v/sealtok?color=2b6cb0" alt="npm version"></a>
+  <a href="https://github.com/onurege3467/sealtok/actions/workflows/ci.yml"><img src="https://github.com/onurege3467/sealtok/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/sealtok#provenance"><img src="https://img.shields.io/badge/npm-provenance-2b6cb0" alt="npm provenance"></a>
+  <img src="https://img.shields.io/badge/dependencies-0-2b6cb0" alt="zero dependencies">
+  <a href="https://bundlephobia.com/package/sealtok"><img src="https://img.shields.io/bundlephobia/minzip/sealtok?color=2b6cb0" alt="bundle size"></a>
+  <img src="https://img.shields.io/badge/types-included-2b6cb0" alt="TypeScript types included">
+  <a href="LICENSE"><img src="https://img.shields.io/npm/l/sealtok?color=2b6cb0" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://onurege3467.github.io/sealtok/">Website & live demo</a> ·
+  <a href="https://github.com/onurege3467/sealtok/wiki">Wiki</a> ·
   <a href="#api-reference">API reference</a>
 </p>
 
@@ -33,6 +43,7 @@ For most apps, that is all you need.
 ## Contents
 
 - [Why sealtok](#why-sealtok)
+- [Why not JWT?](#why-not-jwt)
 - [Choosing a key type](#choosing-a-key-type)
 - [Keys](#keys)
 - [Signing](#signing)
@@ -54,10 +65,24 @@ For most apps, that is all you need.
 
 - **Encrypted by default.** Payloads are sealed with AES-256-GCM, not just base64-encoded. Without the key, nobody can read them.
 - **No algorithm confusion.** The key you pass decides the algorithm. There is no `alg` field for an attacker to swap, and no `none`.
-- **Post-quantum when you need it.** One argument switches signing to ML-DSA-65 (NIST FIPS 204, listed in NSA CNSA 2.0).
-- **Fast.** Native `node:crypto` and a compact binary format give about 270k verifications/s for encrypted tokens on one core.
-- **Small.** No runtime dependencies. The Redis and SQLite drivers are optional peer dependencies.
+- **Post-quantum when you need it.** One argument switches signing to ML-DSA-65 (NIST FIPS 204, listed in NSA CNSA 2.0). Few token libraries for Node.js offer post-quantum signatures at all.
+- **Fast.** About 5× faster than `jsonwebtoken` and `jose` for secret-key tokens on one core, while also encrypting the payload ([comparison](#compared-with-jwt-libraries)). Signatures can use every core.
+- **Small.** No runtime dependencies. The Redis and SQLite drivers are optional peer dependencies, needed only if you use those stores.
 - **Revocation built in.** Memory, Redis and SQLite stores can revoke by token, user, session or a composite key.
+
+## Why not JWT?
+
+JWT works, but its design leaves several well-known traps to every application. sealtok closes them by design rather than by configuration:
+
+| JWT | sealtok |
+|---|---|
+| The token says which algorithm verifies it (`alg`). Forgetting `algorithms: [...]` has led to `alg: none` and RS256/HS256 confusion attacks. | There is no algorithm field to trust. The key type decides the algorithm, and a mismatched key is refused. |
+| Payloads are only base64-encoded. Anyone holding the token can read the claims. Encryption (JWE) is a separate, rarely used and much slower spec. | Secret-key tokens are encrypted with AES-256-GCM by default, and they are faster than signed-only JWTs. |
+| JSON header and claims, base64-encoded twice: tokens are larger. | Compact binary format: 245 characters where an equivalent HS256 JWT has 299. |
+| No standard post-quantum algorithm yet. | ML-DSA-65 (NIST FIPS 204) with `keys.pair('pq')`. |
+| Revocation is left to you. | Revocation by token, user, session or composite key, with memory, Redis and SQLite stores. |
+
+If you must interoperate with other systems that only accept JWT, keep using JWT. If you control both ends, sealtok is simpler to use safely. [Migrating from JWT](#from-jwt-jsonwebtoken-jose) shows the mapping.
 
 ## Choosing a key type
 
@@ -349,7 +374,7 @@ The 3-byte header holds the version (`01`/`02`/`03`), the purpose (`01` local, `
 
 The body is either a compact tag-length-value encoding (`binary`) or a small protobuf-style encoding (`protobuf`) of `iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti` and the JSON-encoded `data`. Both decoders check every length against the buffer and finish in time linear in the input.
 
-The [wiki page on the token format](https://github.com/onurege3467/webToken/wiki/Token-Format) has the byte-level layout.
+The [wiki page on the token format](https://github.com/onurege3467/sealtok/wiki/Token-Format) has the byte-level layout.
 
 ## Security model
 
@@ -390,6 +415,21 @@ The project went through a full security audit in December 2026. Every finding i
 | `verify` ML-DSA-65 | 13,634 |
 
 Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s). Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost on one core.
+
+### Compared with JWT libraries
+
+Same machine (Node 26.4), same 5-field payload, one call at a time on one core, sealtok 1.2.1, `jose` 6.3.0, `jsonwebtoken` 9.0.3:
+
+| Token | Library | sign ops/s | verify ops/s | Length |
+|---|---|---:|---:|---:|
+| Secret key, **encrypted** | **sealtok** | **251k** | **257k** | **245** |
+| | `jose` (JWE `dir` + `A256GCM`) | 37k | 46k | 299 |
+| Secret key, signed only (payload readable) | `jsonwebtoken` (HS256) | 53k | 56k | 299 |
+| | `jose` (HS256) | 49k | 55k | 299 |
+| Ed25519, signed | **sealtok** | **63k** | **28k** | **294** |
+| | `jose` (EdDSA) | 35k | 20k | 326 |
+
+An encrypted sealtok token is about 5× faster to make and check than a signed-only HS256 JWT, which does not hide its payload. With several calls in flight, sealtok's Ed25519 numbers rise further ([next section](#using-several-cores)). The comparison script is in [`benchmarks/compare.mjs`](benchmarks/compare.mjs).
 
 ### Using several cores
 
@@ -510,7 +550,7 @@ AES256GCM, Ed25519, MLDSA65
 VERSION   // '1.2.1'
 ```
 
-The [wiki](https://github.com/onurege3467/webToken/wiki) documents each of these in full.
+The [wiki](https://github.com/onurege3467/sealtok/wiki) documents each of these in full.
 
 ## Migrating
 
@@ -568,7 +608,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 
 **How large can a payload be?** The finished token may be at most `maxTokenLength` characters (256 KB by default), and `sign` and `verify` use the same default, so about 190 KB of encoded claims. In the `binary` format a field of 64 KB or more uses a longer length prefix, and fields below that are encoded exactly as before. Keep tokens small anyway: they travel with every request.
 
-**Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec. The peer dependency entry is left over and will be removed.
+**Do I need `protobufjs`?** No. The protobuf format has its own small built-in codec.
 
 **What about Edge runtimes?** Not supported yet, because they lack `node:crypto`.
 

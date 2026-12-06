@@ -66,23 +66,19 @@
     },
     "better-sqlite3": {
       "optional": true
-    },
-    "protobufjs": {
-      "optional": true
     }
   },
   "peerDependencies": {
     "better-sqlite3": ">=11",
-    "ioredis": ">=5",
-    "protobufjs": ">=7"
+    "ioredis": ">=5"
   },
-  "homepage": "https://onurege3467.github.io/webToken/",
+  "homepage": "https://onurege3467.github.io/sealtok/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/onurege3467/webToken.git"
+    "url": "git+https://github.com/onurege3467/sealtok.git"
   },
   "bugs": {
-    "url": "https://github.com/onurege3467/webToken/issues"
+    "url": "https://github.com/onurege3467/sealtok/issues"
   },
   "sideEffects": false
 }
