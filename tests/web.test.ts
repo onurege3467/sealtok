@@ -79,3 +79,23 @@ describe('sealtok/web', () => {
     await expect(web.verify('a.b', w.privateKey as any)).rejects.toThrow(TypeError)
   })
 })
+
+describe('sealtok/web middleware', async () => {
+  const { Hono } = await import('hono')
+  it('honoAuth and withAuth with web keys, tokens from Node', async () => {
+    const k = await web.keys.secret(STR)
+    const app = new Hono()
+    app.use('/api/*', web.honoAuth<{ role: string }>(k, { authorize: a => a.role === 'admin' }))
+    app.get('/api/me', c => c.json(c.get('auth' as never)))
+    const admin = await node.sign({ role: 'admin' }, node.keys.secret(STR))
+    const user = await web.sign({ role: 'user' }, k)
+    expect(await (await app.request('/api/me', { headers: { authorization: `Bearer ${admin}` } })).json()).toEqual({ role: 'admin' })
+    expect((await app.request('/api/me', { headers: { authorization: `Bearer ${user}` } })).status).toBe(403)
+    const r = await app.request('/api/me')
+    expect(r.status).toBe(401)
+    expect(r.headers.get('www-authenticate')).toBe('Bearer')
+    const h = web.withAuth(k, async (_req: Request, auth) => Response.json(auth))
+    expect(await (await h(new Request('http://x', { headers: { authorization: `Bearer ${user}` } }))).json()).toEqual({ role: 'user' })
+    expect((await h(new Request('http://x', { headers: { authorization: 'Bearer junk' } }))).status).toBe(401)
+  })
+})

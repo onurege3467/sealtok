@@ -6,9 +6,12 @@
 
 import {
   SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError, AlgorithmMismatchError,
-  type TimeValue, type TokenHeader, type TokenPayload,
-} from './types/index.js'
+} from './errors.js'
+import type { Algorithm, TimeValue, TokenHeader, TokenPayload } from './types/claims.js'
 
+import { createAdapters, type AuthOptions as CoreAuthOptions } from './auth-core.js'
+
+export type { TimeValue, TokenHeader, TokenPayload } from './types/claims.js'
 export { SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError, AlgorithmMismatchError }
 
 const subtle = globalThis.crypto.subtle
@@ -280,7 +283,7 @@ async function verifyOne<T>(token: string, key: VerifyingKey, o: VerifyOptions):
   const th = decodeHeader(hb)
   const alg = `${th.version}.${th.purpose}`
   const want = key.type === 'secret' ? ['v1.local', 'v2.local'] : ['v1.public']
-  if (!want.includes(alg)) throw new AlgorithmMismatchError(want[0] as never, alg as never)
+  if (!want.includes(alg)) throw new AlgorithmMismatchError(want[0] as Algorithm, alg as Algorithm)
   if (th.format !== 'binary') throw new MalformedTokenError('sealtok/web reads the binary format only')
   const ck = await cryptoKey(key)
 
@@ -357,3 +360,11 @@ export function inspect<T = Record<string, unknown>>(token: string): DecodedToke
     throw new MalformedTokenError(`Token decode failed: ${(e as Error).message}`)
   }
 }
+
+// ---- middleware for Fetch-API runtimes (Hono, Next.js middleware/route handlers, Workers) ----
+
+export { AuthError, tokenFrom, type HeaderReader } from './auth-core.js'
+export type { AuthOptions as BaseAuthOptions, AuthExtras, ExpressLikeRes, FastifyLikeReply, FetchLikeRequest, HonoLikeContext, KoaLikeContext, NodeLikeReq } from './auth-core.js'
+export type AuthOptions<T = Record<string, unknown>> = CoreAuthOptions<T, VerifyOptions>
+/** honoAuth(key) for Hono, withAuth(key, handler) for any `(req) => Response` handler, authenticate() for anything else */
+export const { authenticate, honoAuth, withAuth } = createAdapters<VerifyingKey, VerifyOptions>(verify as never, SealtokError)

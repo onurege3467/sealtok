@@ -339,7 +339,18 @@ Differences from the Node entry:
 
 - Key functions are async (`await keys.secret(str)`, `await keys.import(str)`), because WebCrypto is.
 - Secret keys and Ed25519 only. ML-DSA-65 needs the Node entry.
-- Binary format only (the default). Revocation stores, sessions and the middleware stay on Node.
+- Binary format only (the default). Revocation stores and sessions stay on Node.
+
+The same middleware works on the edge, with the same options as [`sealtok/middleware`](#frameworks):
+
+```ts
+import { honoAuth, withAuth } from 'sealtok/web'
+
+app.use('/api/*', honoAuth(key, { authorize: (u) => u.role === 'admin' }))   // Hono on Workers, Deno, Bun
+export const GET = withAuth(key, async (req, user) => Response.json(user))      // Next.js edge route
+```
+
+The types of `sealtok/web` do not need `@types/node`.
 
 `keys.secret(str)` derives the same key from the same string on both sides.
 

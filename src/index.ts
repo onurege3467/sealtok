@@ -36,10 +36,14 @@ export {
   TokenRevokedError,
   TokenReusedError,
   type DecodedToken,
+  type TimeValue,
+  type Algorithm,
+  type TokenFormat,
+  type VerifyOptions as CoreVerifyOptions,
   type TokenPayload,
   type TokenHeader,
   type IdentifierConfig,
-  type CompositeKeyConfig,
+  type CompositeKeyConfig, type ExtractedIdentifiers,
 } from './types/index.js'
 
 // Revocation
@@ -50,6 +54,10 @@ export {
   RevocationManager,
   createRevocationManager,
   type RevocationStore,
+  type RevocationIdentifier,
+  type RevocationStoreConfig,
+  type RedisStoreConfig,
+  type SQLiteStoreConfig,
 } from './revocation/index.js'
 
 // Access + refresh sessions
