@@ -30,7 +30,7 @@ export {
   SealtokError,
   TokenExpiredError,
   TokenNotBeforeError,
-  InvalidTokenError,
+  InvalidTokenError, MalformedTokenError, ClaimError,
   InvalidSignatureError,
   AlgorithmMismatchError,
   TokenRevokedError,

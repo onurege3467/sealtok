@@ -16,7 +16,7 @@ import {
   SealtokError,
   TokenExpiredError,
   TokenNotBeforeError,
-  InvalidTokenError,
+  InvalidTokenError, MalformedTokenError, ClaimError,
   InvalidSignatureError,
   AlgorithmMismatchError,
   TokenRevokedError
@@ -115,16 +115,16 @@ export class Token {
   ): Promise<DecodedToken<TPayload>> {
     try {
       if (typeof token !== 'string' || token.length > (options.maxTokenLength ?? DEFAULT_MAX_TOKEN_LENGTH)) {
-        throw new InvalidTokenError('Invalid token format')
+        throw new MalformedTokenError('Invalid token format')
       }
       const parts = token.split('.')
       if (parts.length !== 2) {
-        throw new InvalidTokenError('Invalid token format')
+        throw new MalformedTokenError('Invalid token format')
       }
 
       const part1 = base64UrlDecode(parts[0]!)
       const part2 = base64UrlDecode(parts[1]!)
-      if (part1.length < HEADER_LEN) throw new InvalidTokenError('Invalid token header')
+      if (part1.length < HEADER_LEN) throw new MalformedTokenError('Invalid token header')
       const headerBytes = part1.subarray(0, HEADER_LEN)
       const tokenHeader = BinaryFormat.decodeHeader(headerBytes)
       const tokenAlgorithm = `${tokenHeader.version}.${tokenHeader.purpose}` as Algorithm
@@ -139,7 +139,7 @@ export class Token {
 
       let body: Buffer
       if (CryptoEngine.isLocal(tokenAlgorithm)) {
-        if (part1.length !== HEADER_LEN) throw new InvalidTokenError('Invalid token header')
+        if (part1.length !== HEADER_LEN) throw new MalformedTokenError('Invalid token header')
         const secret = resolveSecret(options.secret)
         try {
           body = AES256GCM.decryptSync(part2, secret, headerBytes)
@@ -156,14 +156,14 @@ export class Token {
       const header = decoded.header
       const payload = decoded.payload
       if (header.version !== tokenHeader.version || header.purpose !== tokenHeader.purpose || header.format !== tokenHeader.format) {
-        throw new InvalidTokenError('Header mismatch')
+        throw new MalformedTokenError('Header mismatch')
       }
       
       // Validate issuer if specified
       if (options.issuer) {
         const issuers = Array.isArray(options.issuer) ? options.issuer : [options.issuer]
         if (!payload.iss || !issuers.includes(payload.iss)) {
-          throw new InvalidTokenError('Invalid issuer')
+          throw new ClaimError('iss', 'Invalid issuer')
         }
       }
       
@@ -173,13 +173,13 @@ export class Token {
         const tokenAudiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
         const hasMatch = tokenAudiences.some(aud => aud && audiences.includes(aud))
         if (!hasMatch) {
-          throw new InvalidTokenError('Invalid audience')
+          throw new ClaimError('aud', 'Invalid audience')
         }
       }
       
       // Validate expiration
       if (payload.exp === undefined && options.requireExpiration !== false) {
-        throw new InvalidTokenError('Token has no expiration')
+        throw new ClaimError('exp', 'Token has no expiration')
       }
       if (payload.exp !== undefined) {
         const now = getCurrentTimestamp()
@@ -256,7 +256,7 @@ export class Token {
       if (error instanceof SealtokError) {
         throw error
       }
-      throw new InvalidTokenError(`Token verification failed: ${(error as Error).message}`)
+      throw new MalformedTokenError(`Token verification failed: ${(error as Error).message}`)
     }
   }
 
@@ -299,7 +299,7 @@ export class Token {
       const parts = token.split('.')
       
       if (parts.length !== 2) {
-        throw new InvalidTokenError('Invalid token format')
+        throw new MalformedTokenError('Invalid token format')
       }
 
       const part1 = base64UrlDecode(parts[0]!)
@@ -312,7 +312,7 @@ export class Token {
       
       return decoded_<TPayload>(decoded.header, decoded.payload, part2)
     } catch (error) {
-      throw new InvalidTokenError(`Token decode failed: ${(error as Error).message}`)
+      throw new MalformedTokenError(`Token decode failed: ${(error as Error).message}`)
     }
   }
 

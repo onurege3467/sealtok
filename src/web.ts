@@ -5,11 +5,11 @@
  */
 
 import {
-  SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, InvalidSignatureError, AlgorithmMismatchError,
+  SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError, AlgorithmMismatchError,
   type TimeValue, type TokenHeader, type TokenPayload,
 } from './types/index.js'
 
-export { SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, InvalidSignatureError, AlgorithmMismatchError }
+export { SealtokError, TokenExpiredError, TokenNotBeforeError, InvalidTokenError, MalformedTokenError, ClaimError, InvalidSignatureError, AlgorithmMismatchError }
 
 const subtle = globalThis.crypto.subtle
 const enc = new TextEncoder()
@@ -137,7 +137,7 @@ function b64e(b: Uint8Array): string {
 }
 
 function b64d(s: string): Uint8Array {
-  if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new InvalidTokenError('Invalid base64url')
+  if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new MalformedTokenError('Invalid base64url')
   const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4))
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
@@ -182,32 +182,32 @@ function encodeBody(header: Uint8Array, p: TokenPayload): Uint8Array {
 
 function decodeHeader(b: Uint8Array): TokenHeader {
   const [v, p, f] = b
-  if ((v !== 1 && v !== 2 && v !== 3) || (p !== 1 && p !== 2) || (f !== 1 && f !== 2)) throw new InvalidTokenError('Invalid token header')
+  if ((v !== 1 && v !== 2 && v !== 3) || (p !== 1 && p !== 2) || (f !== 1 && f !== 2)) throw new MalformedTokenError('Invalid token header')
   return { version: v === 1 ? 'v1' : v === 2 ? 'v2' : 'v3', purpose: p === 1 ? 'local' : 'public', format: f === 1 ? 'binary' : 'protobuf' } as TokenHeader
 }
 
 function decodeBody(b: Uint8Array): { header: TokenHeader; payload: TokenPayload } {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength)
-  if (b.length < 2) throw new InvalidTokenError('Invalid token: buffer too short')
+  if (b.length < 2) throw new MalformedTokenError('Invalid token: buffer too short')
   const hs = dv.getUint16(0)
-  if (b.length < 2 + hs || hs < 3) throw new InvalidTokenError('Invalid token: header exceeds buffer')
+  if (b.length < 2 + hs || hs < 3) throw new MalformedTokenError('Invalid token: header exceeds buffer')
   const header = decodeHeader(b.subarray(2, 2 + hs))
   const payload: TokenPayload = {}
   let o = 2 + hs
   while (o < b.length) {
     const m = b[o]
     if (m === 0) break
-    if (o + 3 > b.length) throw new InvalidTokenError('Invalid payload: truncated data')
+    if (o + 3 > b.length) throw new MalformedTokenError('Invalid payload: truncated data')
     let len = dv.getUint16(o + 1)
     let s = o + 3
     if (len === LONG) {
-      if (s + 4 > b.length) throw new InvalidTokenError('Invalid payload: truncated data')
+      if (s + 4 > b.length) throw new MalformedTokenError('Invalid payload: truncated data')
       len = dv.getUint32(s)
       s += 4
     }
-    if (s + len > b.length) throw new InvalidTokenError('Invalid payload: data exceeds buffer')
+    if (s + len > b.length) throw new MalformedTokenError('Invalid payload: data exceeds buffer')
     const str = () => dec.decode(b.subarray(s, s + len))
-    const n = () => { if (len !== 4) throw new InvalidTokenError('Invalid payload: bad number field'); return dv.getUint32(s) }
+    const n = () => { if (len !== 4) throw new MalformedTokenError('Invalid payload: bad number field'); return dv.getUint32(s) }
     switch (m) {
       case 1: payload.iss = str(); break
       case 2: payload.sub = str(); break
@@ -271,23 +271,23 @@ export async function sign<T extends Record<string, unknown>>(data: T, key: Sign
 
 async function verifyOne<T>(token: string, key: VerifyingKey, o: VerifyOptions): Promise<DecodedToken<T>> {
   if (!key || (key.type !== 'secret' && key.type !== 'public')) throw new TypeError('verify() needs a secret or public key')
-  if (typeof token !== 'string' || token.length > MAX_TOKEN) throw new InvalidTokenError('Invalid token format')
+  if (typeof token !== 'string' || token.length > MAX_TOKEN) throw new MalformedTokenError('Invalid token format')
   const parts = token.split('.')
-  if (parts.length !== 2) throw new InvalidTokenError('Invalid token format')
+  if (parts.length !== 2) throw new MalformedTokenError('Invalid token format')
   const p1 = b64d(parts[0]!), p2 = b64d(parts[1]!)
-  if (p1.length < 3) throw new InvalidTokenError('Invalid token header')
+  if (p1.length < 3) throw new MalformedTokenError('Invalid token header')
   const hb = p1.subarray(0, 3)
   const th = decodeHeader(hb)
   const alg = `${th.version}.${th.purpose}`
   const want = key.type === 'secret' ? ['v1.local', 'v2.local'] : ['v1.public']
   if (!want.includes(alg)) throw new AlgorithmMismatchError(want[0] as never, alg as never)
-  if (th.format !== 'binary') throw new InvalidTokenError('sealtok/web reads the binary format only')
+  if (th.format !== 'binary') throw new MalformedTokenError('sealtok/web reads the binary format only')
   const ck = await cryptoKey(key)
 
   let body: Uint8Array
   if (key.type === 'secret') {
-    if (p1.length !== 3) throw new InvalidTokenError('Invalid token header')
-    if (p2.length < 28) throw new InvalidTokenError('Ciphertext too short')
+    if (p1.length !== 3) throw new MalformedTokenError('Invalid token header')
+    if (p2.length < 28) throw new MalformedTokenError('Ciphertext too short')
     try {
       body = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: p2.subarray(0, 12), additionalData: hb }, ck, p2.subarray(12)))
     } catch {
@@ -302,21 +302,21 @@ async function verifyOne<T>(token: string, key: VerifyingKey, o: VerifyOptions):
   try {
     d = decodeBody(body)
   } catch (e) {
-    throw e instanceof SealtokError ? e : new InvalidTokenError(`Token verification failed: ${(e as Error).message}`)
+    throw e instanceof SealtokError ? e : new MalformedTokenError(`Token verification failed: ${(e as Error).message}`)
   }
   const { header, payload } = d
-  if (header.version !== th.version || header.purpose !== th.purpose || header.format !== th.format) throw new InvalidTokenError('Header mismatch')
+  if (header.version !== th.version || header.purpose !== th.purpose || header.format !== th.format) throw new MalformedTokenError('Header mismatch')
   if (o.issuer) {
     const iss = Array.isArray(o.issuer) ? o.issuer : [o.issuer]
-    if (!payload.iss || !iss.includes(payload.iss)) throw new InvalidTokenError('Invalid issuer')
+    if (!payload.iss || !iss.includes(payload.iss)) throw new ClaimError('iss', 'Invalid issuer')
   }
   if (o.audience) {
     const want = Array.isArray(o.audience) ? o.audience : [o.audience]
     const got = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
-    if (!got.some((a) => a && want.includes(a))) throw new InvalidTokenError('Invalid audience')
+    if (!got.some((a) => a && want.includes(a))) throw new ClaimError('aud', 'Invalid audience')
   }
   const now = Math.floor(Date.now() / 1000), tol = o.clockTolerance || 0
-  if (payload.exp === undefined && o.requireExpiration !== false) throw new InvalidTokenError('Token has no expiration')
+  if (payload.exp === undefined && o.requireExpiration !== false) throw new ClaimError('exp', 'Token has no expiration')
   if (payload.exp !== undefined && now > payload.exp + tol) throw new TokenExpiredError(new Date(payload.exp * 1000))
   if (payload.nbf !== undefined && now < payload.nbf - tol) throw new TokenNotBeforeError(new Date(payload.nbf * 1000))
   if (o.maxAge && payload.iat) {
@@ -347,13 +347,13 @@ export async function verify<T = Record<string, unknown>>(token: string, key: Ve
 /** Read claims of a signed token WITHOUT verifying. Never trust the result. */
 export function inspect<T = Record<string, unknown>>(token: string): DecodedToken<T> {
   const parts = token.split('.')
-  if (parts.length !== 2) throw new InvalidTokenError('Invalid token format')
+  if (parts.length !== 2) throw new MalformedTokenError('Invalid token format')
   const p1 = b64d(parts[0]!)
-  if (p1.length < 3) throw new InvalidTokenError('Invalid token header')
+  if (p1.length < 3) throw new MalformedTokenError('Invalid token header')
   if (decodeHeader(p1).purpose === 'local') throw new InvalidTokenError('Cannot decode encrypted tokens without the decryption key')
   try {
     return decodeBody(p1.subarray(3)) as DecodedToken<T>
   } catch (e) {
-    throw new InvalidTokenError(`Token decode failed: ${(e as Error).message}`)
+    throw new MalformedTokenError(`Token decode failed: ${(e as Error).message}`)
   }
 }

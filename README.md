@@ -254,7 +254,9 @@ Every error extends `SealtokError`, which has a stable `code`.
 
 | Class | `code` | When | Extra fields |
 |---|---|---|---|
-| `InvalidTokenError` | `INVALID_TOKEN` | Malformed token, header mismatch, wrong `iss`/`aud`, missing `exp` | |
+| `MalformedTokenError` | `MALFORMED_TOKEN` | Not a well-formed token: bad base64, header, length or payload bytes | |
+| `ClaimError` | `INVALID_CLAIM` | Genuine token, but wrong `iss` or `aud`, or no `exp` | `claim`: `'iss'`, `'aud'` or `'exp'` |
+| `InvalidTokenError` | `INVALID_TOKEN` | Parent class of the two above (catch it to handle both); also missing-key configuration errors | |
 | `InvalidSignatureError` | `INVALID_SIGNATURE` | Wrong key: the signature does not match the public key, or the secret cannot open the token (wrong secret or tampered ciphertext) | |
 | `AlgorithmMismatchError` | `ALGORITHM_MISMATCH` | The token's algorithm does not belong to the key type | |
 | `TokenExpiredError` | `TOKEN_EXPIRED` | `exp` + `clockTolerance` has passed, or `maxAge` has been exceeded | `expiredAt: Date` |
@@ -663,6 +665,7 @@ Tokens are unchanged: 2.0 reads every 1.x token and 1.x reads 2.0 tokens. Check 
 | A wrong secret threw `InvalidTokenError` (`INVALID_TOKEN`) | It throws `InvalidSignatureError` (`INVALID_SIGNATURE`), the same as a wrong public key |
 | `sign` added no `jti` unless you passed one | Every token gets a random UUID `jti`, so any token can be revoked. Pass `jti: false` for the old behaviour. |
 | `performance.useBufferPool`, `performance.cacheValidations` | Removed (they had no effect since 1.1) |
+| Bad tokens and claim mismatches threw `InvalidTokenError` with code `INVALID_TOKEN` | Still `instanceof InvalidTokenError`, but now the subclasses `MalformedTokenError` (`MALFORMED_TOKEN`) and `ClaimError` (`INVALID_CLAIM`). Update checks on `err.code`. |
 | A custom `RevocationStore` subclass | Gets a default `consume()`; override it with an atomic version if your store is shared between processes |
 
 New in 2.0: [key lists for rotation](#key-rotation), [sessions with refresh tokens](#sessions-and-refresh-tokens), [`sealtok/web`](#edge-and-browsers) for the edge, and [framework middleware](#frameworks).

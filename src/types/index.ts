@@ -134,9 +134,25 @@ export class TokenNotBeforeError extends SealtokError {
 }
 
 export class InvalidTokenError extends SealtokError {
-  constructor(message: string) {
-    super(message, 'INVALID_TOKEN')
+  constructor(message: string, code = 'INVALID_TOKEN') {
+    super(message, code)
     this.name = 'InvalidTokenError'
+  }
+}
+
+/** The token is not a well-formed sealtok token (bad base64, header, length or payload bytes) */
+export class MalformedTokenError extends InvalidTokenError {
+  constructor(message: string) {
+    super(message, 'MALFORMED_TOKEN')
+    this.name = 'MalformedTokenError'
+  }
+}
+
+/** The token is genuine, but a claim does not match: wrong issuer or audience, or no expiration */
+export class ClaimError extends InvalidTokenError {
+  constructor(public claim: 'iss' | 'aud' | 'exp', message: string) {
+    super(message, 'INVALID_CLAIM')
+    this.name = 'ClaimError'
   }
 }
 

@@ -18,3 +18,16 @@ describe('default jti', () => {
     expect((await verify(await web.sign({}, k, { jti: false }), n, { complete: true })).payload.jti).toBeUndefined()
   })
 })
+
+describe('error classes', async () => {
+  const { MalformedTokenError, ClaimError, InvalidTokenError } = await import('../src/index.js')
+  const k = keys.secret()
+  it('malformed vs claim, both still InvalidTokenError', async () => {
+    const m = await verify('garbage', k).catch(e => e)
+    expect(m).toBeInstanceOf(MalformedTokenError); expect(m).toBeInstanceOf(InvalidTokenError); expect(m.code).toBe('MALFORMED_TOKEN')
+    const c = await verify(await sign({}, k, { audience: 'a' }), k, { audience: 'b' }).catch(e => e)
+    expect(c).toBeInstanceOf(ClaimError); expect(c.claim).toBe('aud'); expect(c.code).toBe('INVALID_CLAIM')
+    const i = await verify(await sign({}, k, { issuer: 'a' }), k, { issuer: 'b' }).catch(e => e)
+    expect(i.claim).toBe('iss')
+  })
+})

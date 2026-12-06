@@ -45,14 +45,14 @@ describe('sealtok/web', () => {
       [async () => web.verify(await web.sign({}, k), other), 'INVALID_SIGNATURE'],
       [async () => web.verify(await web.sign({}, k, { expiresIn: -60 }), k), 'TOKEN_EXPIRED'],
       [async () => web.verify(await web.sign({}, k, { notBefore: 600 }), k), 'TOKEN_NOT_BEFORE'],
-      [async () => web.verify(await web.sign({}, k, { audience: 'a' }), k, { audience: 'b' }), 'INVALID_TOKEN'],
-      [async () => web.verify(await web.sign({}, k, { issuer: 'a' }), k, { issuer: 'b' }), 'INVALID_TOKEN'],
+      [async () => web.verify(await web.sign({}, k, { audience: 'a' }), k, { audience: 'b' }), 'INVALID_CLAIM'],
+      [async () => web.verify(await web.sign({}, k, { issuer: 'a' }), k, { issuer: 'b' }), 'INVALID_CLAIM'],
       [async () => web.verify(await web.sign({}, w.privateKey), k), 'ALGORITHM_MISMATCH'],
       [async () => web.verify((await web.sign({}, w.privateKey)).replace(/.$/, 'A'), w.publicKey), 'INVALID_SIGNATURE'],
-      [async () => web.verify('nope', k), 'INVALID_TOKEN'],
-      [async () => web.verify('a.b.c', k), 'INVALID_TOKEN'],
-      [async () => web.verify('!!.@@', k), 'INVALID_TOKEN'],
-      [async () => web.verify(await node.sign({}, node.keys.secret(), { format: 'protobuf' }), k), 'INVALID_TOKEN'],
+      [async () => web.verify('nope', k), 'MALFORMED_TOKEN'],
+      [async () => web.verify('a.b.c', k), 'MALFORMED_TOKEN'],
+      [async () => web.verify('!!.@@', k), 'MALFORMED_TOKEN'],
+      [async () => web.verify(await node.sign({}, node.keys.secret(), { format: 'protobuf' }), k), 'MALFORMED_TOKEN'],
     ]
     for (const [p, code] of cases) await expect(p()).rejects.toMatchObject({ code })
   })
