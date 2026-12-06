@@ -69,7 +69,7 @@ For most apps, that is all you need.
 | Payload hidden      | ✅ encrypted | ❌ readable by anyone | ❌ readable by anyone |
 | Quantum-safe        | ✅ | ❌ | ✅ |
 | Token size (sample payload) | ~245 chars | ~295 chars | ~4.6 KB |
-| Verify ops/s (Node 26, 1 core) | ~270k | ~27k | ~13k |
+| Verify ops/s (Node 26; one core → 64 in flight) | ~260k | ~27k → ~100k | ~14k → ~48k |
 | Node.js             | ≥ 20 | ≥ 20 | ≥ 24.7 |
 
 How to pick:
@@ -376,18 +376,18 @@ The project went through a full security audit in December 2026. Every finding i
 
 ## Performance
 
-`npm run benchmark` on Node 26.4, one core, with a 5-field payload:
+`npm run benchmark` on Node 26.4 (10-core machine), one call at a time on one core (`threads: false`), with a 5-field payload:
 
 | Operation | ops/s |
 |---|---:|
-| `sign` secret (AES-256-GCM) | 233,495 |
-| `verify` secret (AES-256-GCM) | 269,871 |
-| `sign` Ed25519 | 61,023 |
-| `verify` Ed25519 | 27,474 |
-| `verify` Ed25519, protobuf format | 27,721 |
-| `inspect` | 672,222 |
-| `sign` ML-DSA-65 | 2,612 |
-| `verify` ML-DSA-65 | 13,722 |
+| `sign` secret (AES-256-GCM) | 227,104 |
+| `verify` secret (AES-256-GCM) | 261,649 |
+| `sign` Ed25519 | 60,350 |
+| `verify` Ed25519 | 27,344 |
+| `verify` Ed25519, protobuf format | 27,801 |
+| `inspect` | 663,461 |
+| `sign` ML-DSA-65 | 2,563 |
+| `verify` ML-DSA-65 | 13,634 |
 
 Every cryptographic primitive is native `node:crypto`. Each key prepares its `KeyObject` once and reuses it, which made encrypted tokens about three times faster in 1.1 (from ~89k/~94k ops/s). Ed25519 and ML-DSA-65 run at the speed of `node:crypto` itself, so their numbers are what the algorithms cost on one core.
 
@@ -397,10 +397,10 @@ Ed25519 and ML-DSA-65 `sign` and `verify` run on Node's thread pool, so concurre
 
 | Operation | one thread (`threads: false`) | thread pool, 4 threads | `UV_THREADPOOL_SIZE=10` |
 |---|---:|---:|---:|
-| `sign` Ed25519 | 64k | 208k | 265k |
-| `verify` Ed25519 | 28k | 96k | 130k |
-| `sign` ML-DSA-65 | 2.7k | 9.3k | 14.2k |
-| `verify` ML-DSA-65 | 14k | 47k | 72k |
+| `sign` Ed25519 | 60k | 211k | 221k |
+| `verify` Ed25519 | 27k | 100k | 122k |
+| `sign` ML-DSA-65 | 2.6k | 9.3k | 13.7k |
+| `verify` ML-DSA-65 | 14k | 48k | 67k |
 
 Handing work to a thread costs a few microseconds, so a lone Ed25519 call is about 30% slower. If you sign one token at a time and want the lowest latency, call `configure({ threads: false })` once at startup. The pool has 4 threads by default; set `UV_THREADPOOL_SIZE` (before Node starts) to your core count to use them all. AES-256-GCM always runs on the calling thread: at about 4 µs per token, moving it would cost more than it saves. To spread AES over every core, run one process per core (`node:cluster`, PM2).
 
@@ -577,7 +577,7 @@ sealtok did not start as a public package. It began in 2019 as a closed-source t
 ```bash
 npm test             # vitest, 1,300+ tests: every key kind × format × payload, tampering, time claims, fuzzed decoders, stores
 npx tsc --noEmit     # type check
-npm run benchmark    # ops/s on this machine
+npm run benchmark    # ops/s on this machine: one core, then 64 calls in flight
 npm run build        # dist/ (ESM + CJS)
 ```
 
