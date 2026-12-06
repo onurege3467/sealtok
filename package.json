@@ -25,6 +25,16 @@
         "types": "./dist/middleware.d.ts",
         "default": "./dist/middleware.js"
       }
+    },
+    "./web": {
+      "import": {
+        "types": "./dist/web.d.mts",
+        "default": "./dist/web.mjs"
+      },
+      "require": {
+        "types": "./dist/web.d.ts",
+        "default": "./dist/web.js"
+      }
     }
   },
   "files": [
