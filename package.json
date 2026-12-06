@@ -1,6 +1,6 @@
 {
   "name": "sealtok",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Fast, minimal, post-quantum ready tokens for Node.js. Encrypted or signed — a modern JWT alternative. The successor to webtoken, developed since 2019.",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -30,7 +30,8 @@
     "test:watch": "vitest",
     "benchmark": "tsx benchmarks/index.mts",
     "typecheck": "tsc --noEmit",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "version": "node scripts/sync-version.mjs && git add src/index.ts"
   },
   "keywords": [
     "token",

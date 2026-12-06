@@ -1,0 +1,25 @@
+name: Release
+# Push a tag like v1.2.1 (npm version patch && git push --follow-tags) to publish to npm.
+# Uses npm trusted publishing (OIDC): no token, and the package gets a provenance attestation.
+on:
+  push: { tags: ['v*'] }
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, registry-url: 'https://registry.npmjs.org' }
+      - run: npm install -g npm@latest   # trusted publishing needs npm >= 11.5.1
+      - run: npm ci
+      - name: Tag matches package.json and VERSION
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != package.json $v"; exit 1; }
+          grep -q "VERSION = '$v'" src/index.ts || { echo "src/index.ts VERSION != $v"; exit 1; }
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm publish --access public
