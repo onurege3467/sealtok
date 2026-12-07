@@ -1,0 +1,8 @@
+{"brand":"sealtok","tagline":"Signed and sealed tokens for Node, Bun and the edge",
+"brief":"Redesign of the sealtok mark for the 2.0 release. Keep the purple and the S; make it read as a seal, hold up at 16 px and stay distinct from padlocks and shields.",
+"adjectives":["sealed","trustworthy","compact","friendly"],
+"criteria":"Recognisable at 16 px, works in one colour, no padlock or shield clichés.",
+"industry":"software","brand_color":"#5B43E0","greyscale":false,"designer":"sealtok","round":2,
+"concepts":[{"name":"Mühür","symbol":"final-symbol.svg","lockup":"final-horizontal.svg","idea":"The S is pressed into a wax seal: once closed, any tampering shows.",
+"rationale":["Ties directly to the name without drawing a padlock","Scalloped edge stays distinct at favicon size","S is drawn from two half-rings, not a stock font"]}],
+"recommendation":"Mühür, in the existing purple #5B43E0.","next_steps":["Replace assets/logo.svg, wordmark and the docs favicon","Ship with the next release"]}
